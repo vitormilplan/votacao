@@ -1,7 +1,7 @@
 // Tela do participante (celular da plateia)
 import {
   configOk, signIn, r, get, set, push, onValue, onDisconnect, serverTimestamp,
-  startClock, serverNow, esc, toArray, quizPoints, describeAnswer, toast, COLORS, CONFIG_MSG,
+  startClock, serverNow, esc, toArray, quizPoints, describeAnswer, toast, COLORS, CONFIG_MSG, subsOf, subAnswer, isTimed,
 } from "./common.js";
 
 const app = document.getElementById("app");
@@ -12,6 +12,7 @@ let user = null, name = "";
 let state = {}, question, mine, qaItems = {};
 let watchedQid = null, qUnsubs = [], editing = false, lastKey = "", timerInt = null;
 let selection = [];
+let choiceSel = [[], [], []]; // seleção por sub-pergunta (múltipla escolha)
 
 if (!configOk) app.innerHTML = CONFIG_MSG;
 else if (code) join();
@@ -105,7 +106,7 @@ function watchQuestion() {
   qUnsubs.forEach((u) => u());
   qUnsubs = [];
   watchedQid = qid;
-  question = undefined; mine = undefined; qaItems = {}; editing = false; selection = [];
+  question = undefined; mine = undefined; qaItems = {}; editing = false; selection = []; choiceSel = [[], [], []];
   if (!qid) return;
   qUnsubs.push(onValue(r(`rooms/${code}/questions/${qid}`), (s) => { question = s.val(); render(); }));
   qUnsubs.push(onValue(r(`rooms/${code}/responses/${qid}/${user.uid}`), (s) => { mine = s.val(); render(); }));
@@ -143,13 +144,22 @@ function buildScreen() {
   if (!question) return msgCard("⏳", "Aguarde…");
 
   const q = question;
+  if (q.type === "slide") return msgCard("👀", "Olhe para a tela");
   if (q.type === "qa") return qaScreen(q);
   if (q.type === "quiz") return quizScreen(q);
+  if (isTimed(q) && !state.open) {
+    if (state.startedAt == null) return msgCard("⏱️", "Prepare-se!", "A votação vai começar em instantes.");
+    if (!mine) return msgCard("⌛", "Tempo esgotado", "Aguarde o resultado no telão.");
+  }
   if (mine && !editing) {
+    const subs = subsOf(q);
+    const echo = q.type === "choice"
+      ? subs.map((sq, k) => `${subs.length > 1 ? `<small>${esc(sq.title)}</small>` : ""}${esc(describeAnswer(q, subAnswer(mine, k), sq.options))}`).join("<hr>")
+      : esc(describeAnswer(q, mine.v));
     return `<div class="card center">
       <div class="big-icon">✅</div><h2>Resposta enviada!</h2>
-      <p class="muted">${esc(q.title)}</p>
-      <p class="answer-echo">${esc(describeAnswer(q, mine.v))}</p>
+      ${subs.length > 1 ? "" : `<p class="muted">${esc(q.title)}</p>`}
+      <div class="answer-echo">${echo}</div>
       ${state.open ? `<button class="btn ghost" data-act="edit">Alterar resposta</button>` : `<p class="muted">Votação encerrada.</p>`}
     </div>`;
   }
@@ -161,12 +171,19 @@ function formScreen(q) {
   const head = `<h2 class="q-title">${esc(q.title)}</h2>`;
   const send = `<button class="btn primary big" data-act="send" disabled>Enviar</button>`;
   if (q.type === "choice") {
-    const opts = toArray(q.options);
-    return `<div class="card">${head}
-      ${q.multi ? `<p class="muted small">Pode escolher mais de uma</p>` : ""}
-      <div class="options">${opts.map((o, i) => `
-        <button class="option" data-i="${i}" style="--c:${COLORS[i % COLORS.length]}"><span class="dot"></span><span>${esc(o)}</span></button>`).join("")}
-      </div>${send}</div>`;
+    const subs = subsOf(q);
+    const timer = isTimed(q) ? `<div class="timer"><div class="timer-fill"></div></div><p class="timer-text"></p>` : "";
+    const blocks = subs.map((sq, k) => `
+      <div class="sub-q">
+        ${subs.length > 1 ? `<div class="sub-num">Pergunta ${k + 1} de ${subs.length}</div>` : ""}
+        <h2 class="q-title">${esc(sq.title)}</h2>
+        ${sq.multi ? `<p class="muted small">Pode escolher mais de uma</p>` : ""}
+        <div class="options" data-k="${k}">${sq.options.map((o, i) => `
+          <button class="option" data-i="${i}" style="--c:${COLORS[i % COLORS.length]}"><span class="dot"></span><span>${esc(o)}</span></button>`).join("")}
+        </div>
+      </div>`).join("");
+    return `<div class="card">${timer}${blocks}
+      ${subs.length > 1 ? `<p class="muted small center" id="missing">Responda todas as perguntas para enviar</p>` : ""}${send}</div>`;
   }
   if (q.type === "scale") {
     const max = Number(q.max) || 5;
@@ -246,18 +263,31 @@ function renderQaList() {
 function bindScreen() {
   const sendBtn = app.querySelector('[data-act="send"]');
 
-  app.querySelectorAll(".option, .scale-btn").forEach((b) => {
+  app.querySelectorAll(".option").forEach((b) => {
     b.onclick = () => {
       const i = Number(b.dataset.i);
-      if (question.type === "choice" && question.multi) {
-        selection = selection.includes(i) ? selection.filter((x) => x !== i) : [...selection, i];
+      const k = Number(b.parentElement.dataset.k);
+      const subs = subsOf(question);
+      if (subs[k].multi) {
+        choiceSel[k] = choiceSel[k].includes(i) ? choiceSel[k].filter((x) => x !== i) : [...choiceSel[k], i];
         b.classList.toggle("selected");
       } else {
-        selection = [i];
+        choiceSel[k] = [i];
         b.parentElement.querySelectorAll(".selected").forEach((x) => x.classList.remove("selected"));
         b.classList.add("selected");
       }
-      sendBtn.disabled = selection.length === 0;
+      const done = subs.every((_, j) => choiceSel[j].length > 0);
+      sendBtn.disabled = !done || timeUp();
+      const miss = document.getElementById("missing");
+      if (miss) miss.style.visibility = done ? "hidden" : "visible";
+    };
+  });
+  app.querySelectorAll(".scale-btn").forEach((b) => {
+    b.onclick = () => {
+      selection = [Number(b.dataset.i)];
+      b.parentElement.querySelectorAll(".selected").forEach((x) => x.classList.remove("selected"));
+      b.classList.add("selected");
+      sendBtn.disabled = false;
     };
   });
 
@@ -274,7 +304,7 @@ function bindScreen() {
   if (sendBtn) sendBtn.onclick = submit;
 
   const edit = app.querySelector('[data-act="edit"]');
-  if (edit) edit.onclick = () => { editing = true; selection = []; render(); };
+  if (edit) edit.onclick = () => { editing = true; selection = []; choiceSel = [[], [], []]; render(); };
 
   app.querySelectorAll(".qopt").forEach((b) => { b.onclick = () => submitQuiz(Number(b.dataset.i), b); });
 
@@ -282,7 +312,7 @@ function bindScreen() {
   if (qaForm) qaForm.onsubmit = submitQa;
   renderQaList();
 
-  if (question && question.type === "quiz" && state.open) {
+  if (question && isTimed(question) && state.open) {
     timerInt = setInterval(tick, 200);
     tick();
   }
@@ -301,8 +331,26 @@ async function submit() {
   const q = question;
   const sendBtn = app.querySelector('[data-act="send"]');
   let v;
-  if (q.type === "choice") v = q.multi ? [...selection].sort((a, b) => a - b) : selection[0];
-  else if (q.type === "scale") v = selection[0];
+  if (q.type === "choice") {
+    const subs = subsOf(q);
+    if (!subs.every((_, k) => choiceSel[k].length)) return;
+    if (timeUp()) return toast("Tempo esgotado!");
+    const payload = { t: serverTimestamp(), n: name };
+    subs.forEach((sq, k) => { payload[k === 0 ? "v" : "v" + k] = sq.multi ? [...choiceSel[k]].sort((a, b) => a - b) : choiceSel[k][0]; });
+    sendBtn.disabled = true;
+    try {
+      await set(r(`rooms/${code}/responses/${state.qid}/${user.uid}`), payload);
+      editing = false;
+      choiceSel = [[], [], []];
+      render();
+    } catch (e) {
+      console.error(e);
+      toast("Não deu para enviar: a votação foi encerrada.");
+      sendBtn.disabled = false;
+    }
+    return;
+  }
+  if (q.type === "scale") v = selection[0];
   else if (q.type === "wordcloud") v = [...app.querySelectorAll(".word")].map((x) => x.value.trim().slice(0, 25)).filter(Boolean);
   else v = (document.getElementById("openText").value || "").trim().slice(0, 280);
   if (v == null || (Array.isArray(v) && !v.length) || v === "") return;
@@ -346,14 +394,19 @@ async function submitQa(e) {
   }
 }
 
+function timeUp() {
+  if (!question || !isTimed(question) || state.startedAt == null) return false;
+  return Number(state.startedAt) + (Number(question.time) || 20) * 1000 - serverNow() <= 0;
+}
+
 function tick() {
   const fill = app.querySelector(".timer-fill");
-  if (!fill || !question || state.startedAt == null) return;
+  if (!fill || !question || state.startedAt == null || !isTimed(question)) return;
   const total = (Number(question.time) || 20) * 1000;
   const left = Math.max(0, Number(state.startedAt) + total - serverNow());
   fill.style.width = (left / total) * 100 + "%";
   fill.classList.toggle("low", left < 5000);
   const t = app.querySelector(".timer-text");
   if (t) t.textContent = left > 0 ? `${Math.ceil(left / 1000)}s` : "Tempo esgotado";
-  if (left <= 0) app.querySelectorAll(".qopt").forEach((b) => (b.disabled = true));
+  if (left <= 0) app.querySelectorAll(".qopt, .option, [data-act=send]").forEach((b) => (b.disabled = true));
 }

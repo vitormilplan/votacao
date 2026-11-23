@@ -40,7 +40,19 @@ export const TYPES = {
   scale:     { label: "Escala / nota",        icon: "🎚️" },
   quiz:      { label: "Quiz com ranking",     icon: "🏆" },
   qa:        { label: "Perguntas da plateia", icon: "🙋" },
+  slide:     { label: "Slide de texto",       icon: "📝" },
 };
+
+/** Sub-perguntas de um slide de múltipla escolha (1 a 3). A 1ª usa os campos do próprio slide. */
+export function subsOf(q) {
+  const first = { title: q.title || "", options: toArray(q.options), multi: !!q.multi };
+  if (q.type !== "choice") return [first];
+  return [first, ...toArray(q.extra).map((x) => ({ title: x.title || "", options: toArray(x.options), multi: !!x.multi }))].slice(0, 3);
+}
+/** Resposta da sub-pergunta k (v, v1, v2). */
+export const subAnswer = (resp, k) => (resp ? resp[k === 0 ? "v" : "v" + k] : undefined);
+/** Pergunta com cronômetro? (quiz sempre; múltipla escolha se tiver tempo definido) */
+export const isTimed = (q) => !!q && (q.type === "quiz" || (q.type === "choice" && Number(q.time) > 0));
 
 // Cores dos balões do logo do Workshop SMS (+ versões claras)
 export const COLORS = ["#fab32a", "#2e9a7e", "#3d7bd9", "#d6303c", "#f6d08a", "#7fcdb5", "#8fb2ec", "#ef8a92"];
@@ -75,8 +87,7 @@ export function quizPoints(resp, startedAt, timeSec, correct) {
   return Math.round(1000 - 500 * frac);
 }
 
-export function describeAnswer(q, v) {
-  const opts = toArray(q.options);
+export function describeAnswer(q, v, opts = toArray(q.options)) {
   if (q.type === "choice" || q.type === "quiz") return (Array.isArray(v) ? v : [v]).map((i) => opts[i] ?? "?").join(", ");
   if (q.type === "scale") return `${v} de ${q.max || 5}`;
   if (q.type === "wordcloud") return toArray(v).join(", ");
