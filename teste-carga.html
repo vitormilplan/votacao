@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <link rel="icon" href="img/workshop-icone.png">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Teste de carga · Workshop SMS</title>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,400;0,600;0,700;0,800;1,800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    .lt { max-width: 1100px; margin: 0 auto; padding: 36px 24px 60px; }
+    .lt h1 { font-size: 2rem; }
+    .lt-row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+    .lt-row label { display: flex; flex-direction: column; gap: 6px; font-weight: 700; font-size: 0.9rem; }
+    .lt-row .input { width: 150px; }
+    .lt-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 22px 0; }
+    .lt-kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; }
+    .lt-kpi b { display: block; font-size: 2rem; font-style: italic; color: var(--accent); line-height: 1.1; }
+    .lt-kpi span { color: var(--muted); font-size: 0.85rem; }
+    .lt-kpi.bad b { color: var(--danger); }
+    .lt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; margin-bottom: 20px; }
+    .bot { height: 36px; border-radius: 8px; background: var(--panel2); display: grid; place-items: center; font-size: 0.72rem; font-weight: 700; color: var(--muted); }
+    .bot.on { background: rgba(52, 165, 133, 0.35); color: #fff; }
+    .bot.ans { background: var(--ok); color: #fff; }
+    .bot.err { background: var(--danger); color: #fff; }
+    .log { background: #151213; border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; height: 260px; overflow: auto; font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem; color: #cfc8c5; white-space: pre-wrap; }
+    .note { background: rgba(250, 179, 42, 0.1); border: 1px solid rgba(250, 179, 42, 0.35); border-radius: 12px; padding: 12px 16px; font-size: 0.92rem; margin: 18px 0; }
+  </style>
+</head>
+<body>
+  <div class="lt">
+    <h1>🧪 Teste de carga</h1>
+    <p class="muted">Simula participantes reais: cada um faz login anônimo, abre a própria conexão com o Firebase, entra com nome e obra, responde as perguntas que você abrir, manda reações e perguntas da plateia.</p>
+    <div class="note">
+      <b>Como usar:</b> deixe esta página aberta numa aba e, em <b>outra aba/janela</b>, abra o painel do apresentador e apresente normalmente
+      (avance as perguntas, clique em ▶ Iniciar nas que têm cronômetro). Os participantes simulados reagem sozinhos ao que estiver no telão.
+      No final, clique em <b>🧹 Apagar dados do teste</b> <u>neste mesmo navegador em que a sala foi criada</u>.
+    </div>
+    <div class="lt-row">
+      <label>Sala <input id="room" class="input" inputmode="numeric" maxlength="6"></label>
+      <label>Participantes <input id="count" class="input" type="number" min="1" max="90" value="60"></label>
+      <label>Entrada (segundos) <input id="ramp" class="input" type="number" min="0" max="120" value="15" title="Espalha a entrada ao longo deste tempo, como gente lendo o QR code"></label>
+      <button class="btn primary" id="start">▶ Iniciar teste</button>
+      <button class="btn ghost" id="stop" disabled>⏹ Desconectar todos</button>
+      <button class="btn ghost danger" id="clean">🧹 Apagar dados do teste</button>
+    </div>
+    <div class="lt-kpis">
+      <div class="lt-kpi"><b id="kOn">0</b><span>conectados agora</span></div>
+      <div class="lt-kpi"><b id="kJoin">0</b><span>entraram na sala</span></div>
+      <div class="lt-kpi"><b id="kAns">0</b><span>respostas enviadas</span></div>
+      <div class="lt-kpi"><b id="kLat">–</b><span>tempo médio de gravação</span></div>
+      <div class="lt-kpi"><b id="kReact">0</b><span>reações enviadas</span></div>
+      <div class="lt-kpi" id="kErrBox"><b id="kErr">0</b><span>erros</span></div>
+    </div>
+    <div class="lt-grid" id="grid"></div>
+    <div class="log" id="log"></div>
+  </div>
+  <script type="module" src="js/teste-carga.js"></script>
+</body>
+</html>

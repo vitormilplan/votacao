@@ -8,13 +8,26 @@
           ".read": true,
           ".validate": "newData.isString() && (data.exists() ? newData.val() === data.val() : newData.val() === auth.uid)"
         },
-        "title": { ".read": true },
-        "state": { ".read": true },
-        "questions": { ".read": true },
+        "title": {
+          ".read": true
+        },
+        "state": {
+          ".read": true
+        },
+        "questions": {
+          ".read": true
+        },
         "participants": {
           "$uid": {
-            ".write": "auth != null && auth.uid === $uid",
-            "n": { ".validate": "newData.isString() && newData.val().length <= 40" }
+            ".read": "auth != null && auth.uid === $uid",
+            ".write": "auth != null && auth.uid === $uid && newData.exists()",
+            ".validate": "newData.hasChild('n') && (!data.child('n').exists() || newData.child('n').val() === data.child('n').val()) && (!data.child('l').exists() || newData.child('l').val() === data.child('l').val())",
+            "n": {
+              ".validate": "newData.isString() && newData.val().length >= 2 && newData.val().length <= 40"
+            },
+            "l": {
+              ".validate": "newData.isString() && root.child('rooms').child($room).child('locais').child(newData.val()).exists()"
+            }
           }
         },
         "responses": {
@@ -23,7 +36,9 @@
               ".read": "auth != null && auth.uid === $uid",
               ".write": "auth != null && auth.uid === $uid && newData.exists() && root.child('rooms').child($room).child('state/qid').val() === $qid && root.child('rooms').child($room).child('state/open').val() === true",
               ".validate": "newData.hasChildren(['v', 't'])",
-              "n": { ".validate": "newData.isString() && newData.val().length <= 40" }
+              "n": {
+                ".validate": "newData.isString() && newData.val().length <= 40"
+              }
             }
           }
         },
@@ -32,7 +47,9 @@
           "$qid": {
             "$item": {
               ".write": "auth != null && !data.exists() && newData.child('uid').val() === auth.uid && root.child('rooms').child($room).child('state/qid').val() === $qid && root.child('rooms').child($room).child('state/open').val() === true",
-              "text": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 300" },
+              "text": {
+                ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 300"
+              },
               "votes": {
                 "$voter": {
                   ".write": "auth != null && auth.uid === $voter && data.parent().parent().exists()",
@@ -41,6 +58,24 @@
               }
             }
           }
+        },
+        "reactions": {
+          "$rid": {
+            ".write": "auth != null && !data.exists() && newData.exists() && root.child('rooms').child($room).child('owner').exists() && root.child('rooms').child($room).child('state/reactions').val() !== false",
+            ".validate": "newData.hasChildren(['e', 't']) && newData.child('e').isString() && newData.child('e').val().matches(/^(like|clap|heart|wow|laugh|q)$/)",
+            "q": {
+              ".validate": "newData.isString() && newData.val().length <= 40"
+            },
+            "t": {
+              ".validate": "newData.isNumber() && newData.val() <= now + 60000"
+            }
+          }
+        },
+        "locais": {
+          ".read": true
+        },
+        "seqs": {
+          ".read": true
         }
       }
     }

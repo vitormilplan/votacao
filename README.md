@@ -53,6 +53,68 @@ Site estático (GitHub Pages) com sincronização em tempo real pelo Firebase. G
 - Cada celular vota uma vez por pergunta. A pessoa pode alterar o voto enquanto a votação estiver aberta.
 - Faça um teste antes com 2 ou 3 celulares.
 
+## Locais / obras e identificação
+- No editor, cadastre as obras no quadro **📍 Locais / obras**, no topo da coluna da esquerda.
+- Ao entrar, cada pessoa informa **nome** e **local**. Os dois são obrigatórios e escolhidos **uma vez só** por sala: o próprio banco bloqueia a troca.
+- Os nomes **não aparecem no telão** nem para os outros participantes. A exceção é o ranking do quiz.
+- Você vê nome e local na sua visão do apresentador e no CSV.
+- **Filtro por obra:**
+  - Na visão do apresentador, o seletor "📍 Todas as obras" filtra **só a sua tela**.
+  - No **resumo final**, o filtro vale também para o telão. O resumo traz ainda o quadro "Participação por obra".
+
+## Sequências e classificação com gabarito
+Use para votações em etapas, como "Votação de Ações" e depois "Votação de Programas".
+
+1. **Crie a sequência** na caixa **📂 Sequências** do editor. Na linha de baixo ficam as **categorias**, separadas por ponto e vírgula. O padrão é `Estratégico; Rotina; Não aplicável`, e você pode escrever outras.
+2. **Adicione slides 📋 Classificação.** Cada um tem até **3 ações**, e em cada ação você marca o **gabarito oficial**, que fica escondido da plateia. A plateia precisa classificar todas as ações do slide para enviar.
+   - **"Mostrar os votos ao vivo no telão"**: escolha em cada slide. Desmarcado, o telão mostra só quantos já responderam. Na visão do apresentador você sempre vê tudo.
+   - O cronômetro é opcional.
+3. **Adicione um 📊 Resultado da sequência** no ponto em que quiser revelar o gabarito. O telão mostra:
+   - o gabarito oficial e a % de votos de cada categoria;
+   - em vermelho, as ações com **50% ou mais de votos diferentes do gabarito** (somando todas as outras categorias);
+   - 10 ações por página. As setas passam as páginas.
+4. **↻ Revotar divergentes** cria a 2ª rodada logo depois do resultado, só com as ações divergentes, e um **Resultado da revotação**. O que continuar com 50% ou mais fica como **sem consenso**.
+5. **Novos itens entram logo depois do item selecionado** e herdam a sequência dele.
+
+**Valores automáticos nos slides de texto:** clique numa caixa de texto e use **🔢 Valor automático**. Dá para inserir, por exemplo, "Divergências na 1ª rodada", "% de consenso", "Lista sem consenso" ou "Obra com mais divergência". Os números se atualizam sozinhos.
+
+**Relatórios:**
+- O resumo final tem um cartão por sequência, com a divergência por obra.
+- **⬇ CSV sequências** traz uma linha por ação e rodada, com os votos, o gabarito, a % de divergência, a situação e a divergência por obra.
+
+## Público esperado, presença e abstenção
+- No editor, preencha **👥 Público esperado**, no topo do quadro de obras.
+- **Tela de entrada:** mostra "X de Y já entraram", com barra de progresso e **os nomes de quem está entrando**. Os mais recentes aparecem primeiro, e a obra não aparece.
+- **Rodapé de cada pergunta:** visível para todos no telão, mostra **Na sala · Ausentes · Responderam · Faltam**.
+  - Na sala = Responderam + Faltam.
+  - Previsto = Na sala + Ausentes.
+- **🤐 Permitir "Prefiro não opinar":** marque na múltipla escolha, na escala ou na classificação, onde vale por ação. A abstenção **fica fora das porcentagens e do cálculo de divergência**. No resultado e no CSV ela aparece contada à parte.
+
+## Duas telas (notebook + projetor)
+1. Ligue o notebook no projetor em modo **Estender** (Windows: tecla **Win + P → Estender**).
+2. No editor, clique em **🖥 Duas telas**. Abre uma janela nova, que é o **telão**.
+3. Arraste a janela do telão para o projetor, clique nela e aperte **F** (tela cheia).
+4. No notebook fica a **visão do apresentador**:
+   - respostas ao vivo, mesmo quando o telão está escondendo;
+   - cronômetro, quem já respondeu, o que vem a seguir, suas **notas** e as reações recebidas.
+5. Controle tudo pelo notebook (setas ou passador de slides). O telão acompanha sozinho.
+6. Se fechar o telão sem querer, clique em **🖥 Abrir telão** na visão do apresentador.
+
+**Notas do apresentador:** cada pergunta e slide tem um campo "Notas do apresentador" no editor. Elas não aparecem para a plateia nem no telão.
+
+**Reações:** depois de responder, e nas telas de espera e nos slides, o celular mostra 👍 👏 ❤️ 😮 😂 ❓. Os emojis sobem no telão, sem identificar quem mandou, no máximo 1 a cada 2 segundos por pessoa. Use o botão **😀 Reações on/off** para desligar em momentos sérios.
+
+> ⚠️ **Atualize as regras do banco:** esta versão tem regras novas (reações, locais, trava de nome/local e sequências). Cole de novo o conteúdo de `database.rules.json` em Realtime Database → Regras e clique em **Publicar**. Sem isso, as reações não funcionam.
+
+## Teste de carga (antes do evento)
+1. Abra `https://SEU-USUARIO.github.io/votacao/teste-carga.html?c=CÓDIGO` **no mesmo navegador do apresentador**.
+2. Escolha quantos participantes simular (até 90) e clique em **▶ Iniciar teste**. Cada um faz login, entra com nome e obra e fica conectado, como um celular de verdade.
+3. Em **outra aba**, abra o painel e apresente normalmente. Os participantes simulados respondem tudo, mandam reações e perguntas, e votam.
+4. Acompanhe na página de teste: conectados, respostas, **tempo médio de gravação** e **erros**.
+5. No final, clique em **⏹ Desconectar todos** e depois em **🧹 Apagar dados do teste**. Isso remove os participantes "Teste NN", as respostas deles e as reações. As perguntas não são apagadas.
+
+> Depois do teste, pode apagar `teste-carga.html` do repositório. Ele não dá acesso a nada que um participante comum já não tenha, mas não precisa ficar público no dia do evento.
+
 ## Limites do plano grátis do Firebase (Spark)
 - **100 conexões simultâneas**: 65 pessoas mais o telão cabem com folga.
 - 1 GB armazenado e 10 GB de download por mês: dá para milhares de votações.
