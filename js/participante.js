@@ -256,7 +256,7 @@ function formScreen(q) {
         <h2 class="q-title">${esc(sq.title)}</h2>
         ${sq.multi ? `<p class="muted small">Pode escolher mais de uma</p>` : ""}
         <div class="options" data-k="${k}">${sq.options.map((o, i) => `
-          <button class="option" data-i="${i}" style="--c:${(q.type === "classify" ? CAT_COLORS : COLORS)[i % COLORS.length]}"><span class="dot"></span><span>${esc(o)}</span></button>`).join("")}
+          <button class="option" data-i="${i}" style="--c:${(q.type === "classify" || q.seq ? CAT_COLORS : COLORS)[i % COLORS.length]}"><span class="dot"></span><span>${esc(o)}</span></button>`).join("")}
           ${q.abstain ? `<button class="option abst" data-i="-1" style="--c:#8a8284"><span class="dot"></span><span>${ABSTAIN_LABEL}</span></button>` : ""}
         </div>
       </div>`).join("");

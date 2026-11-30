@@ -31,7 +31,7 @@ const qaOf = (qid) => Object.entries(room?.qa?.[qid] || {}).filter(([, it]) => p
 const countFiltered = (qid, type) => (type === "qa" ? qaOf(qid).length : respsOf(qid).length);
 
 const DEFAULTS = {
-  choice:    { title: "Nova pergunta", options: ["Opção 1", "Opção 2", "Opção 3"], multi: false },
+  choice:    { title: "Nova pergunta", options: ["Opção 1", "Opção 2", "Opção 3"], multi: false, live: true },
   wordcloud: { title: "Em uma palavra, como você está hoje?", maxWords: 3 },
   open:      { title: "Deixe sua mensagem" },
   scale:     { title: "De 1 a 5, quanto você concorda?", max: 5, minLabel: "Discordo", maxLabel: "Concordo" },
@@ -39,9 +39,9 @@ const DEFAULTS = {
   qa:        { title: "Mande sua pergunta para o palestrante" },
   slide:     { title: "Slide de texto" },
   classify:  { title: "Classificação", items: [{ text: "Ação 1" }, { text: "Ação 2" }, { text: "Ação 3" }], live: false },
-  result:    { title: "Resultado da sequência", round: 1 },
+  result:    { title: "Resultado do bloco", round: 1 },
 };
-const EDITABLE = ["title", "options", "multi", "time", "maxWords", "max", "minLabel", "maxLabel", "extra", "items", "live", "seq", "abstain"];
+const EDITABLE = ["title", "options", "multi", "time", "maxWords", "max", "minLabel", "maxLabel", "extra", "items", "live", "seq", "abstain", "confront"];
 
 init();
 
@@ -125,8 +125,10 @@ async function openRoom(c) {
   mode = pv || URLP.get("tela") === "1" ? "present" : "edit";
   if (mode === "present") { clearInterval(timerInt); timerInt = setInterval(quizTick, 200); }
   app.innerHTML = "";
+  let migrated = false;
   onValue(r(`rooms/${c}`), (s) => {
     room = s.val() || {};
+    if (!migrated) { migrated = true; migrateClassify(); }
     saveMyRoom(c, room.title || "");
     queueRender();
   });
@@ -173,7 +175,7 @@ function buildEditor() {
       <div class="spacer"></div>
       <button class="btn ghost" id="copyLink">🔗 Copiar link</button>
       <button class="btn ghost" id="exportCsv">⬇ Exportar CSV</button>
-      <button class="btn ghost" id="exportSeqCsv" title="Resultado das sequências: votos, gabarito, divergência e por obra">⬇ CSV sequências</button>
+      <button class="btn ghost" id="exportSeqCsv" title="Resultado dos blocos: votos, gabarito, divergência e por obra">⬇ CSV blocos</button>
       <button class="btn ghost danger" id="resetAll">↺ Zerar respostas</button>
       <button class="btn ghost" id="presentPvBtn" title="Notebook com a visão do apresentador + projetor com o telão">🖥 Duas telas</button>
       <button class="btn primary" id="presentBtn">▶ Apresentar</button>
@@ -185,7 +187,7 @@ function buildEditor() {
         <div id="qList" class="q-list"></div>
         <div class="add-box">
           <p class="muted small">Adicionar pergunta</p>
-          ${Object.entries(TYPES).map(([t, m]) => `<button class="add-btn" data-type="${t}"><span>${m.icon}</span> ${m.label}</button>`).join("")}
+          ${Object.entries(TYPES).filter(([t]) => t !== "classify").map(([t, m]) => `<button class="add-btn" data-type="${t}"><span>${m.icon}</span> ${m.label}</button>`).join("")}
         </div>
       </aside>
       <section class="ed-main" id="qForm"></section>
@@ -282,7 +284,7 @@ function renderList() {
   el.innerHTML = qs.length
     ? qs.map((q, i) => {
       const sq = q.seq && room.seqs?.[q.seq] ? q.seq : null;
-      const head = sq !== lastSeq ? (sq ? `<div class="seq-sep" style="--c:${seqColor(sq)}">📂 ${esc(room.seqs[sq].name)}</div>` : lastSeq ? `<div class="seq-sep none">Sem sequência</div>` : "") : "";
+      const head = sq !== lastSeq ? (sq ? `<div class="seq-sep" style="--c:${seqColor(sq)}">📂 ${esc(room.seqs[sq].name)}</div>` : lastSeq ? `<div class="seq-sep none">Fora de bloco</div>` : "") : "";
       lastSeq = sq;
       return `${head}
       <div class="q-item ${q.id === selectedQid ? "active" : ""} ${sq ? "in-seq" : ""} ${q.auto ? "auto" : ""}" data-id="${q.id}" style="${sq ? `--c:${seqColor(sq)}` : ""}">
@@ -305,7 +307,7 @@ function selectQ(id, data) {
   draft = q ? JSON.parse(JSON.stringify(q)) : null;
   if (draft && (draft.type === "choice" || draft.type === "quiz")) draft.options = toArray(draft.options);
   if (draft && draft.type === "classify") draft.items = toArray(draft.items).map((it) => ({ text: it.text || "" }));
-  if (draft && draft.type === "choice") draft.extra = toArray(draft.extra).map((x) => ({ title: x.title || "", options: toArray(x.options), multi: !!x.multi }));
+  if (draft && draft.type === "choice") draft.extra = toArray(draft.extra).map((x) => ({ title: x.title || "", options: toArray(x.options), multi: !!x.multi, confront: !!x.confront }));
   renderForm();
   renderList();
 }
@@ -320,7 +322,8 @@ async function addQuestion(type) {
   const selIdx = qs.findIndex((q) => q.id === selectedQid);
   const sel = qs[selIdx];
   if (sel?.seq && room.seqs?.[sel.seq]) data.seq = sel.seq;
-  if ((type === "classify" || type === "result") && !data.seq) data.seq = firstSeqOrCreate(upd);
+  if (type === "result" && !data.seq) data.seq = firstSeqOrCreate(upd);
+  if (type === "choice" && data.seq) data.options = [...seqCats(data.seq)];
   const list = [...qs];
   list.splice(selIdx >= 0 ? selIdx + 1 : list.length, 0, { id: key });
   list.forEach((q, k) => { if (q.id === key) data.order = k + 1; else if ((q.order ?? 0) !== k + 1) upd[`questions/${q.id}/order`] = k + 1; });
@@ -474,17 +477,24 @@ function renderChoiceForm(el) {
   const subs = [draft, ...draft.extra];
   const sub = (k) => (k === 0 ? draft : draft.extra[k - 1]);
   const timed = Number(draft.time) > 0;
+  const off = toArray(room.answers?.[selectedQid]).map(Number);
+  const inBlock = !!(draft.seq && room.seqs?.[draft.seq]);
+  const col = (i) => (inBlock ? CAT_COLORS : COLORS)[i % COLORS.length];
+  const isConf = (sq) => !!sq.confront && !sq.multi;
+  const missing = subs.some((sq, k) => isConf(sq) && !(off[k] >= 0));
   el.innerHTML = `<div class="panel form">
-    <div class="type-tag">${TYPES.choice.icon} ${TYPES.choice.label}</div>
+    <div class="type-tag">${TYPES.choice.icon} ${TYPES.choice.label}${draft.round === 2 ? " · 2ª rodada (revotação)" : ""}</div>
+    <label class="lbl">Bloco</label>
+    ${seqSelect("cSeq", draft.seq || "", true)}
     ${subs.map((sq, k) => `
-      <div class="sub-block">
+      <div class="sub-block ${isConf(sq) ? "conf" : ""}">
         <div class="sub-head"><b>${subs.length > 1 ? `Pergunta ${k + 1}` : "Pergunta"}</b>
           ${k > 0 ? `<button class="btn ghost small danger" data-sub-del="${k}">Remover pergunta</button>` : ""}</div>
         <textarea class="input q-title-input" ${k === 0 ? `id="qTitle"` : ""} data-sub-title="${k}" rows="2" maxlength="200">${esc(sq.title || "")}</textarea>
         <label class="lbl">Opções</label>
         <div class="opt-edit">${sq.options.map((o, i) => `
           <div class="opt-row">
-            <span class="swatch" style="background:${COLORS[i % COLORS.length]}"></span>
+            <span class="swatch" style="background:${col(i)}"></span>
             <input class="input" data-sub="${k}" data-opt="${i}" value="${esc(o)}" maxlength="80">
             <button class="icon-btn" data-sub="${k}" data-delopt="${i}" ${sq.options.length <= 2 ? "disabled" : ""} title="Remover">✕</button>
           </div>`).join("")}
@@ -493,29 +503,80 @@ function renderChoiceForm(el) {
           ${sq.options.length < 8 ? `<button class="btn ghost small" data-sub-addopt="${k}">+ Opção</button>` : "<span></span>"}
           <label class="check"><input type="checkbox" data-sub-multi="${k}" ${sq.multi ? "checked" : ""}> Permitir mais de uma resposta</label>
         </div>
+        <div class="conf-box">
+          <label class="check"><input type="checkbox" data-sub-conf="${k}" ${isConf(sq) ? "checked" : ""} ${sq.multi ? "disabled" : ""}> ✅ Confrontar com o gabarito
+            ${sq.multi ? `<span class="muted small">(só em perguntas de resposta única)</span>` : isConf(sq) && !inBlock ? `<span class="muted small">(coloque o slide num bloco para ver o resultado)</span>` : ""}</label>
+          ${isConf(sq) ? `<div class="lbl small-lbl">Resposta oficial <span class="muted small">(escondida da plateia até o resultado do bloco)</span></div>
+          <div class="off-row">${sq.options.map((o, i) => `<label class="off-opt ${off[k] === i ? "on" : ""}" style="--c:${col(i)}">
+            <input type="radio" name="off${k}" value="${i}" ${off[k] === i ? "checked" : ""}> ${esc(o)}</label>`).join("")}</div>` : ""}
+        </div>
       </div>`).join("")}
     ${subs.length < 3 ? `<button class="btn ghost add-sub" id="addSub">+ Adicionar pergunta neste slide (${subs.length}/3)</button>` : ""}
-    ${notesField()}
+    ${missing ? `<p class="warn-box">⚠️ Marque a resposta oficial de todas as perguntas confrontadas com o gabarito.</p>` : ""}
+    <label class="check"><input type="checkbox" id="cLive" ${draft.live !== false ? "checked" : ""}> 📊 Mostrar votos ao vivo no telão <span class="muted small">(desmarcado: o resultado só aparece quando a votação for encerrada)</span></label>
     <label class="check"><input type="checkbox" id="qAbstain" ${draft.abstain ? "checked" : ""}> 🤐 Permitir "${ABSTAIN_LABEL}" <span class="muted small">(fica fora das porcentagens; aparece contada à parte)</span></label>
     <div class="timer-cfg">
       <label class="check"><input type="checkbox" id="useTimer" ${timed ? "checked" : ""}> ⏱️ Usar cronômetro</label>
       ${timed ? `<span class="row-inline"><input type="number" class="input short" id="time" min="5" max="600" value="${draft.time}"> segundos</span>` : ""}
     </div>
-    <p class="hint">💡 ${subs.length > 1 ? "As perguntas aparecem juntas no telão e a pessoa precisa responder todas para enviar. " : "Os resultados aparecem como colunas que crescem ao vivo. "}${timed ? "Com cronômetro: na apresentação você clica em ▶ Iniciar, a votação fecha sozinha no fim do tempo e o resultado só aparece depois." : ""}</p>
+    ${notesField()}
+    <p class="hint">💡 ${subs.length > 1 ? "As perguntas aparecem juntas no telão e a pessoa precisa responder todas para enviar. " : ""}${subs.some(isConf) ? "As perguntas com ✅ entram no <b>📊 Resultado do bloco</b>: lá aparece a resposta oficial e são destacadas as que tiveram 50% ou mais de votos diferentes dela. " : ""}${timed ? "Com cronômetro: na apresentação você clica em ▶ Iniciar, a votação fecha sozinha no fim do tempo e o resultado só aparece depois." : ""}</p>
     <div class="form-foot"><button class="btn primary" id="presentThis">▶ Apresentar a partir desta</button></div>
   </div>`;
 
+  const saveOff = (arr) => set(r(`rooms/${code}/answers/${selectedQid}`), arr.some((x) => x >= 0) ? arr : null);
+  const offArr = () => subs.map((_, j) => (off[j] >= 0 ? off[j] : -1));
+  document.getElementById("cSeq").onchange = (e) => {
+    draft.seq = e.target.value || null;
+    // pergunta ainda com as opções padrão: recebe o modelo de opções do bloco
+    const isDefault = (o) => JSON.stringify(o) === JSON.stringify(["Opção 1", "Opção 2", "Opção 3"]);
+    if (draft.seq && room.seqs?.[draft.seq]) [draft, ...draft.extra].forEach((sq) => { if (isDefault(sq.options)) sq.options = [...seqCats(draft.seq)]; });
+    save(true); renderForm();
+  };
   el.querySelectorAll("[data-sub-title]").forEach((t) => (t.oninput = () => { sub(Number(t.dataset.subTitle)).title = t.value; save(); }));
   el.querySelectorAll("input[data-opt]").forEach((inp) => (inp.oninput = () => { sub(Number(inp.dataset.sub)).options[Number(inp.dataset.opt)] = inp.value; save(); }));
-  el.querySelectorAll("[data-delopt]").forEach((b) => (b.onclick = () => { sub(Number(b.dataset.sub)).options.splice(Number(b.dataset.delopt), 1); save(true); renderForm(); }));
+  el.querySelectorAll("[data-delopt]").forEach((b) => (b.onclick = () => {
+    const k = Number(b.dataset.sub), i = Number(b.dataset.delopt);
+    sub(k).options.splice(i, 1);
+    const arr = offArr();
+    if (arr[k] === i) arr[k] = -1; else if (arr[k] > i) arr[k]--;
+    saveOff(arr); save(true); renderForm();
+  }));
   el.querySelectorAll("[data-sub-addopt]").forEach((b) => (b.onclick = () => { const o = sub(Number(b.dataset.subAddopt)).options; o.push(`Opção ${o.length + 1}`); save(true); renderForm(); }));
-  el.querySelectorAll("[data-sub-multi]").forEach((c) => (c.onchange = () => { sub(Number(c.dataset.subMulti)).multi = c.checked; save(true); }));
+  el.querySelectorAll("[data-sub-multi]").forEach((c) => (c.onchange = () => {
+    const sq = sub(Number(c.dataset.subMulti));
+    sq.multi = c.checked;
+    if (c.checked) sq.confront = false; // gabarito só em resposta única
+    save(true); renderForm();
+  }));
+  el.querySelectorAll("[data-sub-conf]").forEach((c) => (c.onchange = () => {
+    const had = subs.some(isConf);
+    sub(Number(c.dataset.subConf)).confront = c.checked;
+    if (c.checked && !had && draft.live !== false) { draft.live = false; toast("Votos ao vivo desligados: pergunta com gabarito (pode religar abaixo)."); }
+    save(true); renderForm();
+  }));
+  el.querySelectorAll(".off-row input").forEach((rd) => (rd.onchange = () => {
+    const k = Number(rd.name.slice(3));
+    const arr = offArr();
+    arr[k] = Number(rd.value);
+    off[k] = arr[k];
+    saveOff(arr);
+    rd.closest(".off-row").querySelectorAll(".off-opt").forEach((l) => l.classList.toggle("on", l.contains(rd)));
+    if (!subs.some((sq, j) => isConf(sq) && !(arr[j] >= 0))) el.querySelector(".warn-box")?.remove();
+  }));
   el.querySelectorAll("[data-sub-del]").forEach((b) => (b.onclick = () => {
     if (countResponses(selectedQid, "choice") && !confirm("Já existem respostas neste slide. Remover a pergunta mesmo assim?")) return;
-    draft.extra.splice(Number(b.dataset.subDel) - 1, 1); save(true); renderForm();
+    const k = Number(b.dataset.subDel);
+    draft.extra.splice(k - 1, 1);
+    const arr = offArr(); arr.splice(k, 1); saveOff(arr);
+    save(true); renderForm();
   }));
   const addSub = document.getElementById("addSub");
-  if (addSub) addSub.onclick = () => { draft.extra.push({ title: "Nova pergunta", options: ["Opção 1", "Opção 2", "Opção 3"], multi: false }); save(true); renderForm(); };
+  if (addSub) addSub.onclick = () => {
+    draft.extra.push({ title: "Nova pergunta", options: inBlock ? [...seqCats(draft.seq)] : ["Opção 1", "Opção 2", "Opção 3"], multi: false, confront: subs.some(isConf) });
+    save(true); renderForm();
+  };
+  document.getElementById("cLive").onchange = (e) => { draft.live = e.target.checked; save(true); };
   document.getElementById("useTimer").onchange = (e) => { draft.time = e.target.checked ? 30 : 0; save(true); renderForm(); };
   const time = document.getElementById("time");
   if (time) time.oninput = () => { draft.time = Math.min(600, Math.max(5, Number(time.value) || 30)); save(); };
@@ -844,7 +905,7 @@ function contentKey() {
     st.view, st.qid, q?.type, q?.title, q ? toArray(q.options) : 0, q?.max, q?.minLabel, q?.maxLabel,
     st.showResults !== false, isTimed(q) ? [!!st.open, st.startedAt != null, st.correct ?? null, q.time] : 0,
     isChoiceLike(q) ? subsOf(withOpts(q)) : 0, q?.type === "slide" ? [room.slides?.[st.qid] ?? null, slideTokKey(room.slides?.[st.qid])] : 0,
-    q?.type === "classify" ? [!!q.live, pv ? room.answers?.[st.qid] : 0] : 0, q?.type === "result" ? [st.page || 0, q.seq, q.round] : 0,
+    isChoiceLike(q) ? [q.live, !!st.open, q.seq || 0, pv ? room.answers?.[st.qid] ?? null : 0] : 0, q?.type === "result" ? [st.page || 0, q.seq, q.round] : 0,
   ]);
 }
 
@@ -899,16 +960,22 @@ function choiceSkeleton(q, st) {
   const subs = subsOf(q);
   const timed = isTimed(q);
   const cls = q.type === "classify";
-  // classificação: no telão, só mostra votos se o bloco estiver marcado "ao vivo"
-  const showRes = pv || (cls ? !!q.live && (!timed || st.startedAt != null) : !timed || (!st.open && st.startedAt != null));
+  const catC = cls || !!(q.seq && room.seqs?.[q.seq]);
+  const palette = catC ? CAT_COLORS : COLORS;
+  // "ao vivo" desligado: o resultado só aparece quando a votação for encerrada (ou o tempo acabar)
+  const live = cls ? !!q.live : q.live !== false;
+  const closed = !st.open && (!timed || st.startedAt != null);
+  const showRes = pv || closed || (live && !timed);
   const hidden = !pv && !cls && !timed && st.showResults === false;
   const timer = timed ? `<div class="ptimer"><div class="ptimer-fill" id="pTimerFill"></div><span id="pTimerText"></span></div>` : "";
+  const off = pv ? toArray(room.answers?.[st.qid]).map(Number) : [];
+  const offOf = (sq, k) => ((cls || (sq.confront && !sq.multi)) && off[k] >= 0 ? off[k] : null);
+  const seqTag = q.seq && room.seqs?.[q.seq] ? `<div class="seq-tag" style="--c:${seqColor(q.seq)}">📂 ${esc(room.seqs[q.seq].name)}${q.round === 2 ? " · 2ª rodada" : ""}</div>` : "";
   let body;
-  const official = cls && pv ? toArray(room.answers?.[st.qid]) : [];
   if (subs.length === 1 && !cls) {
     body = hidden ? `<div class="hidden-res">🙈<br>Resultados ocultos<small>As respostas continuam chegando</small></div>`
-      : showRes ? colsSkeleton(subs[0].options) : optionsPreview(subs[0].options);
-    return `<div class="qview type-choice"><h1 class="qtitle">${esc(subs[0].title)}</h1>${timer}
+      : showRes ? colsSkeleton(subs[0].options, offOf(subs[0], 0), palette) : optionsPreview(subs[0].options, catC);
+    return `<div class="qview type-choice">${seqTag}<h1 class="qtitle">${esc(subs[0].title)}</h1>${timer}
       <div class="viz">${body}</div><div class="qfoot"><span id="respCount"></span></div></div>`;
   }
   body = hidden ? `<div class="hidden-res">🙈<br>Resultados ocultos<small>As respostas continuam chegando</small></div>`
@@ -917,20 +984,19 @@ function choiceSkeleton(q, st) {
         <div class="mq-num">${k + 1}</div>
         <h2 class="mq-title">${esc(sq.title)}</h2>
         ${showRes ? `<div class="hbars big">${sq.options.map((o, i) => `
-          <div class="hbar ${Number(official[k]) === i ? "official" : ""}">
-            <div class="hbar-top"><span>${Number(official[k]) === i ? "✓ " : ""}${esc(o)}</span><b data-spct="${k}-${i}">0%</b></div>
-            <div class="hbar-track"><div class="hbar-fill" data-sbar="${k}-${i}" style="width:0;background:${(cls ? CAT_COLORS : COLORS)[i % COLORS.length]}"></div></div>
-          </div>`).join("")}</div>` : optionsPreview(sq.options, cls)}
+          <div class="hbar ${offOf(sq, k) === i ? "official" : ""}">
+            <div class="hbar-top"><span>${offOf(sq, k) === i ? "✓ " : ""}${esc(o)}</span><b data-spct="${k}-${i}">0%</b></div>
+            <div class="hbar-track"><div class="hbar-fill" data-sbar="${k}-${i}" style="width:0;background:${palette[i % palette.length]}"></div></div>
+          </div>`).join("")}</div>` : optionsPreview(sq.options, catC)}
       </div>`).join("")}</div>`;
-  const seqTag = cls && q.seq && room.seqs?.[q.seq] ? `<div class="seq-tag" style="--c:${seqColor(q.seq)}">📂 ${esc(room.seqs[q.seq].name)}${q.round === 2 ? " · 2ª rodada" : ""}</div>` : "";
   return `<div class="qview type-choice multi">${seqTag}${timer}<div class="viz">${body}</div><div class="qfoot"><span id="respCount"></span></div></div>`;
 }
 
-function colsSkeleton(labels, correctIdx = null) {
+function colsSkeleton(labels, correctIdx = null, palette = COLORS) {
   return `<div class="cols" style="--n:${labels.length}">${labels.map((l, i) => `
     <div class="col ${correctIdx === i ? "correct" : ""} ${correctIdx != null && correctIdx !== i ? "dim" : ""}">
       <div class="col-val"><span data-val="${i}">0</span><small data-pct="${i}"></small></div>
-      <div class="col-track"><div class="col-bar" data-bar="${i}" style="background:${COLORS[i % COLORS.length]}"></div></div>
+      <div class="col-track"><div class="col-bar" data-bar="${i}" style="background:${palette[i % palette.length]}"></div></div>
       <div class="col-label">${correctIdx === i ? "✓ " : ""}${esc(l)}</div>
     </div>`).join("")}</div>`;
 }
@@ -1035,7 +1101,11 @@ function fill() {
   const closedTxt = st.open || q.type === "quiz" || (isTimed(q) && st.startedAt == null) ? "" : " · votação encerrada";
   if (rc) setHtml(rc, presenceHtml(q, st, closedTxt));
   if (!pv && st.showResults === false && !isTimed(q)) return;
-  if (q.type === "classify" && !pv && !q.live) return; // telão: só o andamento
+  if (isChoiceLike(q) && !pv) {
+    // telão: sem "ao vivo", o resultado só aparece depois de encerrar a votação
+    const timedQ = isTimed(q), liveQ = q.type === "classify" ? !!q.live : q.live !== false;
+    if (!((!st.open && (!timedQ || st.startedAt != null)) || (liveQ && !timedQ))) return;
+  }
   if (isChoiceLike(q)) {
     if (!pv && q.type === "choice" && isTimed(q) && (st.open || st.startedAt == null)) return; // telão: resultado só no fim do tempo
     const subs = subsOf(withOpts(q));
@@ -1955,7 +2025,7 @@ function firstSeqOrCreate(upd) {
   const first = sortedSeqs()[0];
   if (first) return first.id;
   const id = push(r(`rooms/${code}/seqs`)).key;
-  upd[`seqs/${id}`] = { name: "Sequência 1", order: 1, options: DEFAULT_CATEGORIES };
+  upd[`seqs/${id}`] = { name: "Bloco 1", order: 1, options: DEFAULT_CATEGORIES };
   return id;
 }
 
@@ -1972,18 +2042,18 @@ function renderSeqs() {
   lastSeqKey = key;
   const draftName = document.querySelector("#seqAdd input")?.value || "";
   box.innerHTML = `
-    <div class="loc-head"><b>📂 Sequências</b><span class="muted small">${seqs.length}</span></div>
-    <p class="loc-note">Momentos do evento (ex.: "Votação de Ações"). As categorias são as opções de voto da classificação.</p>
+    <div class="loc-head"><b>📂 Blocos</b><span class="muted small">${seqs.length}</span></div>
+    <p class="loc-note">Grupos de perguntas com resultado próprio (ex.: "Ações menos aderentes"). A 2ª linha é o modelo de opções: já vem preenchido nas perguntas novas do bloco.</p>
     <div class="loc-list">${seqs.map((s) => `
       <div class="seq-row" style="--c:${seqColor(s.id)}">
         <div class="loc-row">
-          <input class="input small-in seq-in" data-seqname="${esc(s.id)}" value="${esc(s.name)}" maxlength="50" title="Nome da sequência">
-          <span class="loc-count" title="itens nesta sequência">${counts[s.id] || 0} ${(counts[s.id] || 0) === 1 ? "item" : "itens"}</span>
-          <button class="icon-btn" data-seqdel="${esc(s.id)}" title="Remover sequência">✕</button>
+          <input class="input small-in seq-in" data-seqname="${esc(s.id)}" value="${esc(s.name)}" maxlength="50" title="Nome do bloco">
+          <span class="loc-count" title="itens neste bloco">${counts[s.id] || 0} ${(counts[s.id] || 0) === 1 ? "item" : "itens"}</span>
+          <button class="icon-btn" data-seqdel="${esc(s.id)}" title="Remover bloco">✕</button>
         </div>
-        <input class="input small-in seq-in seq-cats" data-seqopts="${esc(s.id)}" value="${esc(seqCats(s.id).join("; "))}" title="Categorias separadas por ponto e vírgula">
+        <input class="input small-in seq-in seq-cats" data-seqopts="${esc(s.id)}" value="${esc(seqCats(s.id).join("; "))}" title="Modelo de opções, separadas por ponto e vírgula">
       </div>`).join("")}</div>
-    <form class="loc-add" id="seqAdd"><input class="input small-in" placeholder="Nova sequência" maxlength="50" value="${esc(draftName)}"><button class="btn ghost small">+ Criar</button></form>`;
+    <form class="loc-add" id="seqAdd"><input class="input small-in" placeholder="Novo bloco" maxlength="50" value="${esc(draftName)}"><button class="btn ghost small">+ Criar</button></form>`;
   box.querySelectorAll("[data-seqname]").forEach((inp) => (inp.onchange = () => {
     const v = inp.value.trim();
     if (v) update(r(`rooms/${code}/seqs/${inp.dataset.seqname}`), { name: v }); else inp.value = room.seqs?.[inp.dataset.seqname]?.name || "";
@@ -1991,15 +2061,13 @@ function renderSeqs() {
   box.querySelectorAll("[data-seqopts]").forEach((inp) => (inp.onchange = () => {
     const sid = inp.dataset.seqopts;
     const opts = inp.value.split(/[;\n]/).map((x) => x.trim()).filter(Boolean).slice(0, 8);
-    if (opts.length < 2) { toast("Use pelo menos 2 categorias, separadas por ponto e vírgula."); inp.value = seqCats(sid).join("; "); return; }
-    const hasVotes = Object.entries(room.questions || {}).some(([id, q]) => q.seq === sid && q.type === "classify" && countResponses(id, "classify"));
-    if (hasVotes && opts.length !== seqCats(sid).length && !confirm("Esta sequência já tem votos. Mudar a quantidade de categorias pode bagunçar os resultados. Continuar?")) { inp.value = seqCats(sid).join("; "); return; }
+    if (opts.length < 2) { toast("Use pelo menos 2 opções, separadas por ponto e vírgula."); inp.value = seqCats(sid).join("; "); return; }
     set(r(`rooms/${code}/seqs/${sid}/options`), opts);
-    if (draft?.type === "classify" && draft.seq === sid) setTimeout(renderForm, 50);
+    toast("Modelo salvo: vale para as próximas perguntas criadas neste bloco.");
   }));
   box.querySelectorAll("[data-seqdel]").forEach((b) => (b.onclick = () => {
     const sid = b.dataset.seqdel;
-    if (!confirm(`Remover a sequência "${room.seqs?.[sid]?.name}"? Os itens dela continuam, mas ficam sem sequência.`)) return;
+    if (!confirm(`Remover o bloco "${room.seqs?.[sid]?.name}"? As perguntas dele continuam, mas ficam fora de bloco.`)) return;
     const upd = { [`seqs/${sid}`]: null };
     Object.entries(room.questions || {}).forEach(([id, q]) => { if (q.seq === sid) upd[`questions/${id}/seq`] = null; });
     update(r(`rooms/${code}`), upd);
@@ -2019,7 +2087,7 @@ function renderSeqs() {
 
 function seqSelect(id, current, allowNone) {
   const seqs = sortedSeqs();
-  return `<select class="input" id="${id}">${allowNone ? `<option value="">— Sem sequência —</option>` : ""}${seqs.map((s) => `<option value="${esc(s.id)}" ${s.id === current ? "selected" : ""}>📂 ${esc(s.name)}</option>`).join("")}</select>`;
+  return `<select class="input" id="${id}">${allowNone ? `<option value="">— Fora de bloco —</option>` : ""}${seqs.map((s) => `<option value="${esc(s.id)}" ${s.id === current ? "selected" : ""}>📂 ${esc(s.name)}</option>`).join("")}</select>`;
 }
 
 // ----- formulário: classificação (até 3 ações + gabarito oficial) -----
@@ -2093,17 +2161,18 @@ function renderResultForm(el) {
   const round = Number(draft.round || 1);
   el.innerHTML = `<div class="panel form">
     <div class="type-tag">${TYPES.result.icon} ${TYPES.result.label} · ${round === 2 ? "2ª rodada" : "1ª rodada"}</div>
-    <label class="lbl">Sequência</label>
+    <label class="lbl">Bloco</label>
     ${seqSelect("rSeq", draft.seq, false)}
     ${st ? `<div class="res-preview">
-      <span><b>${st.rows.length}</b> ações</span><span><b>${st.voters}</b> votantes</span>
-      <span><b>${st.div1.length}</b> divergentes até agora</span>
+      <span><b>${st.rows.length}</b> perguntas com gabarito</span><span><b>${st.voters}</b> votantes</span>
+      <span><b>${st.div1.length}</b> com divergência até agora</span>
       ${round === 2 ? `<span><b>${st.semConsenso.length}</b> sem consenso</span>` : ""}
     </div>` : ""}
+    ${st && !st.rows.length ? `<p class="warn-box">⚠️ Nenhuma pergunta deste bloco está marcada "✅ Confrontar com o gabarito".</p>` : ""}
     ${notesField()}
     <p class="hint">💡 ${round === 2
-      ? "Mostra as ações revotadas com a divergência da 1ª e da 2ª rodada. As que continuarem com 50% ou mais ficam como <b>sem consenso</b>."
-      : "No telão: o gabarito oficial completo, com a % de votos de cada categoria. Ações com <b>50% ou mais</b> de votos diferentes do oficial ficam em vermelho. As setas passam as páginas (10 ações por página). O botão <b>↻ Revotar divergentes</b> cria a 2ª rodada logo depois deste item."}</p>
+      ? "Mostra as perguntas revotadas com a divergência da 1ª e da 2ª rodada. As que continuarem com 50% ou mais ficam como <b>sem consenso</b>."
+      : "Entram só as perguntas do bloco marcadas <b>✅ Confrontar com o gabarito</b>. No telão: a resposta oficial e a % de votos; as que tiverem <b>50% ou mais</b> de votos diferentes da oficial ficam em vermelho (10 por página, passe com as setas). O botão <b>↻ Revotar divergentes</b> cria a 2ª rodada logo depois deste item."}</p>
     <div class="form-foot"><button class="btn primary" id="presentThis">▶ Apresentar a partir deste</button></div>
   </div>`;
   document.getElementById("rSeq").onchange = (e) => { draft.seq = e.target.value; save(true); renderForm(); };
@@ -2115,16 +2184,17 @@ function renderResultForm(el) {
 function seqStats(sid, opts = {}) {
   const filt = opts.local !== undefined ? opts.local : opts.all ? "" : activeFilter();
   const pass = (uid) => !filt || room.participants?.[uid]?.l === filt;
-  const cats = seqCats(sid);
-  const qs = sortedQs().filter((q) => q.type === "classify" && q.seq === sid);
+  const qs = sortedQs().filter((q) => isChoiceLike(q) && q.seq === sid);
   const r1 = [], r2map = {};
   const voters1 = new Set();
   for (const q of qs) {
+    const subs = subsOf(withOpts(q));
     const off = toArray(room.answers?.[q.id]);
-    const items = toArray(q.items);
     const resps = Object.entries(room.responses?.[q.id] || {}).filter(([u]) => pass(u));
-    items.forEach((it, k) => {
-      const counts = cats.map(() => 0);
+    subs.forEach((sq, k) => {
+      if (q.type !== "classify" && !(sq.confront && !sq.multi)) return; // só as perguntas confrontadas
+      const options = sq.options;
+      const counts = options.map(() => 0);
       let voters = 0, abst = 0;
       for (const [u, rsp] of resps) {
         const v = Number(subAnswer(rsp, k));
@@ -2134,9 +2204,9 @@ function seqStats(sid, opts = {}) {
         if (q.round !== 2) voters1.add(u);
       }
       const o = Number(off[k]);
-      const valid = o >= 0 && o < cats.length;
+      const valid = o >= 0 && o < options.length;
       const div = voters && valid ? (voters - counts[o]) / voters : 0;
-      const row = { qid: q.id, k, text: it.text || "", official: valid ? o : -1, counts, voters, abst, div, divergent: voters > 0 && valid && div >= DIV_LIMIT };
+      const row = { qid: q.id, k, text: sq.title || "", options, official: valid ? o : -1, counts, voters, abst, div, divergent: voters > 0 && valid && div >= DIV_LIMIT };
       if (q.round === 2) { const ref = toArray(q.refs)[k]; if (ref) r2map[ref] = row; }
       else r1.push({ ...row, ref: `${q.id}:${k}` });
     });
@@ -2144,8 +2214,9 @@ function seqStats(sid, opts = {}) {
   r1.forEach((row, i) => { row.n = i + 1; row.r2 = r2map[row.ref] || null; });
   const div1 = r1.filter((x) => x.divergent);
   const revoted = div1.filter((x) => x.r2 && x.r2.voters > 0);
+  const same = r1.length && r1.every((x) => JSON.stringify(x.options) === JSON.stringify(r1[0].options));
   return {
-    cats, rows: r1, div1, revoted,
+    cats: same ? r1[0].options : seqCats(sid), sharedCats: !!same, rows: r1, div1, revoted,
     semConsenso: revoted.filter((x) => x.r2.divergent),
     resolved: revoted.filter((x) => !x.r2.divergent),
     voters: voters1.size,
@@ -2171,9 +2242,9 @@ function fillResult(q, st) {
   if (!el) return;
   const round = Number(q.round || 1);
   const S = seqStats(q.seq);
-  const name = room.seqs?.[q.seq]?.name || "Sequência";
+  const name = room.seqs?.[q.seq]?.name || "Bloco";
   const page = Number(st.page || 0);
-  const legend = `<div class="res-legend">${S.cats.map((c, i) => `<span><i style="background:${CAT_COLORS[i % CAT_COLORS.length]}"></i>${esc(c)}</span>`).join("")}<span class="res-rule">Divergência = votos diferentes do gabarito · destaque a partir de 50% · abstenções ficam fora do cálculo</span></div>`;
+  const legend = `<div class="res-legend">${S.sharedCats ? S.cats.map((c, i) => `<span><i style="background:${CAT_COLORS[i % CAT_COLORS.length]}"></i>${esc(c)}</span>`).join("") : ""}<span class="res-rule">Divergência = votos diferentes do gabarito · destaque a partir de 50% · abstenções ficam fora do cálculo</span></div>`;
   const f = activeFilter();
   const ftag = f ? `<span class="filter-tag">📍 ${esc(localName(f))}</span>` : "";
   let html;
@@ -2185,19 +2256,19 @@ function fillResult(q, st) {
         <div><div class="seq-tag" style="--c:${seqColor(q.seq)}">📂 ${esc(name)}</div><h1 class="qtitle">Gabarito oficial × votação ${ftag}</h1></div>
         <div class="kpis">
           <div class="kpi"><b>${S.voters}</b><span>votantes</span></div>
-          <div class="kpi"><b>${S.rows.length}</b><span>ações</span></div>
+          <div class="kpi"><b>${S.rows.length}</b><span>perguntas</span></div>
           <div class="kpi bad"><b>${S.div1.length}</b><span>com divergência</span></div>
           <div class="kpi"><b>${pct(consenso)}</b><span>de consenso</span></div>
         </div>
       </div>
-      <table class="res-table"><thead><tr><th></th><th class="l">Ação</th><th>Gabarito oficial</th><th class="l">Votos da sala</th><th>Divergência</th></tr></thead>
+      <table class="res-table"><thead><tr><th></th><th class="l">Pergunta</th><th>Gabarito oficial</th><th class="l">Votos da sala</th><th>Divergência</th></tr></thead>
       <tbody>${rows.map((x) => `<tr class="${x.divergent ? "div" : ""}">
         <td class="n">${String(x.n).padStart(2, "0")}</td>
         <td class="a">${esc(x.text)}</td>
-        <td class="c">${offChip(x.official, S.cats)}</td>
-        <td class="v">${stackBar(x, S.cats)}${x.abst ? `<div class="abst-mini">${x.voters} votos · ${x.abst} ${x.abst === 1 ? "abstenção" : "abstenções"}</div>` : ""}</td>
+        <td class="c">${offChip(x.official, x.options)}</td>
+        <td class="v">${stackBar(x, x.options)}${x.abst ? `<div class="abst-mini">${x.voters} votos · ${x.abst} ${x.abst === 1 ? "abstenção" : "abstenções"}</div>` : ""}</td>
         <td class="d">${x.voters && x.official >= 0 ? `<b>${pct(x.div)}</b>${x.divergent ? `<span class="div-badge">⚠ divergência</span>` : ""}` : "–"}</td>
-      </tr>`).join("") || `<tr><td colspan="5" class="waiting">Nenhuma ação nesta sequência.</td></tr>`}</tbody></table>
+      </tr>`).join("") || `<tr><td colspan="5" class="waiting">Nenhuma pergunta marcada "Confrontar com o gabarito" neste bloco.</td></tr>`}</tbody></table>
       <div class="res-foot">${legend}${pages > 1 ? `<span class="res-page">Página ${page + 1} de ${pages} · ${rows.filter((x) => x.divergent).length} divergência(s) nesta página</span>` : ""}</div>`;
   } else {
     const rows = S.div1.slice(page * 10, page * 10 + 10);
@@ -2210,16 +2281,16 @@ function fillResult(q, st) {
           <div class="kpi bad"><b>${S.semConsenso.length}</b><span>sem consenso</span></div>
         </div>
       </div>
-      <table class="res-table r2"><thead><tr><th></th><th class="l">Ação</th><th>Gabarito oficial</th><th>1ª rodada</th><th class="l">Votos na 2ª rodada</th><th>2ª rodada</th><th>Situação</th></tr></thead>
+      <table class="res-table r2"><thead><tr><th></th><th class="l">Pergunta</th><th>Gabarito oficial</th><th>1ª rodada</th><th class="l">Votos na 2ª rodada</th><th>2ª rodada</th><th>Situação</th></tr></thead>
       <tbody>${rows.map((x) => {
         const r2 = x.r2;
         const sit = !r2 || !r2.voters ? `<span class="muted">aguardando</span>` : r2.divergent ? `<span class="sit bad">⚠ Sem consenso</span>` : `<span class="sit ok">✅ Consenso</span>`;
         return `<tr class="${r2 && r2.voters && r2.divergent ? "div" : ""}">
           <td class="n">${String(x.n).padStart(2, "0")}</td><td class="a">${esc(x.text)}</td>
-          <td class="c">${offChip(x.official, S.cats)}</td><td class="d">${pct(x.div)}</td>
-          <td class="v">${r2 ? stackBar(r2, S.cats) : `<div class="votebar empty">—</div>`}${r2 && r2.abst ? `<div class="abst-mini">${r2.voters} votos · ${r2.abst} ${r2.abst === 1 ? "abstenção" : "abstenções"}</div>` : ""}</td>
+          <td class="c">${offChip(x.official, x.options)}</td><td class="d">${pct(x.div)}</td>
+          <td class="v">${r2 ? stackBar(r2, x.options) : `<div class="votebar empty">—</div>`}${r2 && r2.abst ? `<div class="abst-mini">${r2.voters} votos · ${r2.abst} ${r2.abst === 1 ? "abstenção" : "abstenções"}</div>` : ""}</td>
           <td class="d"><b>${r2 && r2.voters ? pct(r2.div) : "–"}</b></td><td class="c">${sit}</td></tr>`;
-      }).join("") || `<tr><td colspan="7" class="waiting">Nenhuma ação divergente na 1ª rodada.</td></tr>`}</tbody></table>
+      }).join("") || `<tr><td colspan="7" class="waiting">Nenhuma pergunta com divergência na 1ª rodada.</td></tr>`}</tbody></table>
       <div class="res-foot">${legend}${pages > 1 ? `<span class="res-page">Página ${page + 1} de ${pages}</span>` : ""}</div>`;
   }
   setHtml(el, html);
@@ -2231,21 +2302,25 @@ async function createRevote() {
   const res = room.questions?.[st.qid];
   if (!res || res.type !== "result") return;
   const S = seqStats(res.seq, { all: true });
-  if (!S.div1.length) return toast("Nenhuma ação com divergência para revotar.");
+  if (!S.div1.length) return toast("Nenhuma pergunta com divergência para revotar.");
   const existing = Object.entries(room.questions || {}).filter(([, q]) => q.auto === st.qid).map(([id]) => id);
-  if (existing.length && !confirm("Já existe uma revotação desta sequência. Refazer apaga os votos dela. Continuar?")) return;
+  if (existing.length && !confirm("Já existe uma revotação deste bloco. Refazer apaga os votos dela. Continuar?")) return;
   const upd = {};
   existing.forEach((id) => Object.assign(upd, { [`questions/${id}`]: null, [`answers/${id}`]: null, [`responses/${id}`]: null, [`runs/${id}`]: null, [`notes/${id}`]: null }));
   const chunks = [];
   for (let i = 0; i < S.div1.length; i += 3) chunks.push(S.div1.slice(i, i + 3));
-  const created = chunks.map((chunk, ci) => {
+  const created = chunks.map((chunk) => {
     const id = push(r(`rooms/${code}/questions`)).key;
     upd[`answers/${id}`] = chunk.map((x) => x.official);
-    return { id, data: {
-      type: "classify", seq: res.seq, round: 2, auto: st.qid, live: !!res.liveRevote,
-      title: `Revotação ${ci + 1}/${chunks.length}: ${chunk.map((x) => x.text).join(" · ")}`.slice(0, 200),
-      items: chunk.map((x) => ({ text: x.text })), refs: chunk.map((x) => x.ref),
-    } };
+    const [first, ...rest] = chunk;
+    const data = {
+      type: "choice", seq: res.seq, round: 2, auto: st.qid, live: false, multi: false, confront: true,
+      title: first.text, options: [...first.options],
+      extra: rest.map((x) => ({ title: x.text, options: [...x.options], multi: false, confront: true })),
+      refs: chunk.map((x) => x.ref),
+    };
+    if (chunk.some((x) => room.questions?.[x.qid]?.abstain)) data.abstain = true;
+    return { id, data };
   });
   const r2id = push(r(`rooms/${code}/questions`)).key;
   created.push({ id: r2id, data: { type: "result", seq: res.seq, round: 2, auto: st.qid, title: "Resultado da revotação" } });
@@ -2257,7 +2332,7 @@ async function createRevote() {
     else if ((q.order ?? 0) !== k + 1) upd[`questions/${q.id}/order`] = k + 1;
   });
   await update(r(`rooms/${code}`), upd);
-  toast(`2ª rodada criada: ${S.div1.length} ações em ${chunks.length} slide(s).`);
+  toast(`2ª rodada criada: ${S.div1.length} pergunta(s) em ${chunks.length} slide(s).`);
   setState({ view: "question", qid: created[0].id, open: true, showResults: room.state?.showResults !== false });
 }
 
@@ -2275,13 +2350,13 @@ function seqSummaryCards() {
     return `<div class="dcard wide seq-card" style="--c:${seqColor(s.id)}">
       <div class="dcard-head"><span class="q-num">📂</span><h3>${esc(s.name)}</h3><span class="dcount">${S.voters} votantes</span></div>
       <div class="seq-kpis">
-        <div><b>${S.rows.length}</b><span>ações</span></div>
+        <div><b>${S.rows.length}</b><span>perguntas com gabarito</span></div>
         <div class="bad"><b>${S.div1.length}</b><span>divergentes na 1ª rodada</span></div>
         <div class="ok"><b>${S.resolved.length}</b><span>resolvidas na 2ª rodada</span></div>
         <div class="bad"><b>${S.semConsenso.length}</b><span>sem consenso</span></div>
       </div>
-      ${list.length ? `<div class="seq-list"><h4>${S.revoted.length ? "Sem consenso" : "Com divergência"}</h4><ul>${list.map((x) => `<li><b>${String(x.n).padStart(2, "0")}</b> ${esc(x.text)} <span class="muted">· oficial: ${esc(S.cats[x.official] || "–")}</span></li>`).join("")}</ul></div>` : `<p class="muted">Nenhuma divergência. 🎉</p>`}
-      ${byLocal.length ? `<div class="seq-list"><h4>Divergência por obra (1ª rodada)</h4><div class="hbars">${byLocal.map((x, i) => `<div class="hbar"><div class="hbar-top"><span>${esc(x.name)}</span><b>${x.div} de ${x.base} ações (${pct(x.div / x.base)})</b></div><div class="hbar-track"><div class="hbar-fill" style="width:${(x.div / x.base) * 100}%;background:${COLORS[i % COLORS.length]}"></div></div></div>`).join("")}</div></div>` : ""}
+      ${list.length ? `<div class="seq-list"><h4>${S.revoted.length ? "Sem consenso" : "Com divergência"}</h4><ul>${list.map((x) => `<li><b>${String(x.n).padStart(2, "0")}</b> ${esc(x.text)} <span class="muted">· oficial: ${esc(x.options[x.official] || "–")}</span></li>`).join("")}</ul></div>` : `<p class="muted">Nenhuma divergência. 🎉</p>`}
+      ${byLocal.length ? `<div class="seq-list"><h4>Divergência por obra (1ª rodada)</h4><div class="hbars">${byLocal.map((x, i) => `<div class="hbar"><div class="hbar-top"><span>${esc(x.name)}</span><b>${x.div} de ${x.base} perguntas (${pct(x.div / x.base)})</b></div><div class="hbar-track"><div class="hbar-fill" style="width:${(x.div / x.base) * 100}%;background:${COLORS[i % COLORS.length]}"></div></div></div>`).join("")}</div></div>` : ""}
     </div>`;
   }).join("");
 }
@@ -2289,27 +2364,27 @@ function seqSummaryCards() {
 // ----- CSV das sequências (uma linha por ação e rodada, com divergência por obra) -----
 function exportSeqCsv() {
   const locs = sortedLocais();
-  const rows = [["Sequência", "Rodada", "Nº", "Ação", "Gabarito oficial", "Votantes", "Abstenções", "Votos por categoria", "% divergência", "Situação", ...locs.map((l) => `% divergência · ${l.name}`)]];
+  const rows = [["Bloco", "Rodada", "Nº", "Pergunta", "Gabarito oficial", "Votantes", "Abstenções", "Votos por categoria", "% divergência", "Situação", ...locs.map((l) => `% divergência · ${l.name}`)]];
   for (const s of sortedSeqs()) {
     const S = seqStats(s.id, { all: true });
     const L = Object.fromEntries(locs.map((l) => [l.id, seqStats(s.id, { local: l.id })]));
-    const votes = (x) => S.cats.map((c, i) => `${c}: ${x.counts[i]}`).join(" | ");
+    const votes = (x) => x.options.map((c, i) => `${c}: ${x.counts[i]}`).join(" | ");
     for (const x of S.rows) {
       const sit = !x.voters || x.official < 0 ? "" : x.divergent ? (x.r2 && x.r2.voters ? "Divergente → revotada" : "Divergente") : "Consenso";
-      rows.push([s.name, "1ª", x.n, x.text, S.cats[x.official] || "", x.voters, x.abst, votes(x), x.voters && x.official >= 0 ? pct(x.div) : "", sit,
+      rows.push([s.name, "1ª", x.n, x.text, x.options[x.official] || "", x.voters, x.abst, votes(x), x.voters && x.official >= 0 ? pct(x.div) : "", sit,
         ...locs.map((l) => { const y = L[l.id].rows.find((z) => z.ref === x.ref); return y && y.voters && y.official >= 0 ? pct(y.div) : ""; })]);
     }
     for (const x of S.div1) {
       const r2 = x.r2;
       if (!r2) continue;
-      rows.push([s.name, "2ª", x.n, x.text, S.cats[x.official] || "", r2.voters, r2.abst, votes(r2), r2.voters ? pct(r2.div) : "", r2.voters ? (r2.divergent ? "Sem consenso" : "Consenso") : "",
+      rows.push([s.name, "2ª", x.n, x.text, x.options[x.official] || "", r2.voters, r2.abst, votes(r2), r2.voters ? pct(r2.div) : "", r2.voters ? (r2.divergent ? "Sem consenso" : "Consenso") : "",
         ...locs.map((l) => { const y = L[l.id].rows.find((z) => z.ref === x.ref)?.r2; return y && y.voters ? pct(y.div) : ""; })]);
     }
   }
   const csv = "﻿" + rows.map((row) => row.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(";")).join("\r\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  a.download = `sequencias-${code}.csv`;
+  a.download = `blocos-${code}.csv`;
   a.click();
   URL.revokeObjectURL(a.href);
 }
@@ -2319,18 +2394,18 @@ function exportSeqCsv() {
 // =====================================================================
 const TOKENS = [
   ["participantes", "Participantes que votaram"],
-  ["acoes", "Total de ações"],
+  ["acoes", "Perguntas com gabarito"],
   ["div1", "Divergências na 1ª rodada"],
   ["consenso1", "% de consenso na 1ª rodada"],
   ["resolvidas", "Resolvidas na 2ª rodada"],
   ["semconsenso", "Sem consenso (após a 2ª rodada)"],
-  ["lista_div1", "Lista das divergentes (1ª rodada)"],
+  ["lista_div1", "Lista com divergência (1ª rodada)"],
   ["lista_sem", "Lista sem consenso"],
   ["obra_mais", "Obra com mais divergência"],
 ];
 function tokLabel(tok) {
   const [, sid, key] = tok.split(":");
-  return `${room?.seqs?.[sid]?.name || "Sequência removida"} · ${(TOKENS.find((t) => t[0] === key) || [, key])[1]}`;
+  return `${room?.seqs?.[sid]?.name || "Bloco removido"} · ${(TOKENS.find((t) => t[0] === key) || [, key])[1]}`;
 }
 /** Valor (HTML seguro) de um token "s:<sequência>:<métrica>". */
 function tokValue(tok) {
@@ -2365,7 +2440,27 @@ function slideTokKey(sl) {
 }
 function tokMenuHtml() {
   const seqs = sortedSeqs();
-  if (!seqs.length) return `<div class="tok-menu"><p class="muted small">Crie uma sequência primeiro (caixa 📂 Sequências).</p></div>`;
+  if (!seqs.length) return `<div class="tok-menu"><p class="muted small">Crie um bloco primeiro (caixa 📂 Blocos).</p></div>`;
   return `<div class="tok-menu">${seqs.map((s) => `<div class="tok-group"><div class="tok-gh">📂 ${esc(s.name)}</div>${TOKENS.map(([k, l]) =>
     `<button class="tb tok-opt" data-tok="s:${esc(s.id)}:${k}">${l}</button>`).join("")}</div>`).join("")}</div>`;
+}
+
+/** Converte slides do tipo antigo "Classificação" em múltipla escolha com gabarito (mesmo texto, opções e gabarito). */
+function migrateClassify() {
+  const upd = {};
+  let n = 0;
+  for (const [id, q] of Object.entries(room.questions || {})) {
+    if (q.type !== "classify") continue;
+    const items = toArray(q.items);
+    if (!items.length) continue;
+    const cats = [...seqCats(q.seq)];
+    const data = {
+      type: "choice", title: items[0].text || "", options: cats, multi: false, confront: true, live: !!q.live, order: q.order ?? 0,
+      extra: items.slice(1).map((it) => ({ title: it.text || "", options: [...cats], multi: false, confront: true })),
+    };
+    for (const k of ["seq", "round", "auto", "refs", "time", "abstain"]) if (q[k] !== undefined && q[k] !== null) data[k] = q[k];
+    upd[`questions/${id}`] = data;
+    n++;
+  }
+  if (n) update(r(`rooms/${code}`), upd).then(() => toast(`${n} slide(s) de Classificação convertidos em múltipla escolha com gabarito.`));
 }

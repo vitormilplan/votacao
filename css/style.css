@@ -692,3 +692,7 @@ body:has(.stage.slide-mode)::before { display: none; }
 .jp-names .chip { animation: none; font-size: 1.02rem; }
 .jp-names .chip.new { animation: pop 0.4s; background: var(--accent); color: #231f20; }
 .jp-names .chip { transition: background 0.8s, color 0.8s; }
+.conf-box { border-top: 1px dashed var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.conf-box .check { margin-top: 0; }
+.sub-block.conf { border-color: rgba(52, 165, 133, 0.55); background: rgba(52, 165, 133, 0.06); }
+.small-lbl { margin-top: 2px; font-size: 0.85rem; }

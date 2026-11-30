@@ -62,25 +62,29 @@ Site estático (GitHub Pages) com sincronização em tempo real pelo Firebase. G
   - Na visão do apresentador, o seletor "📍 Todas as obras" filtra **só a sua tela**.
   - No **resumo final**, o filtro vale também para o telão. O resumo traz ainda o quadro "Participação por obra".
 
-## Sequências e classificação com gabarito
-Use para votações em etapas, como "Votação de Ações" e depois "Votação de Programas".
+## Blocos e gabarito
+Um bloco é um grupo de perguntas com resultado próprio, como "Ações menos aderentes" ou "Programas". Dentro do bloco cabe qualquer tipo de pergunta, e também dá para ter perguntas fora de bloco.
 
-1. **Crie a sequência** na caixa **📂 Sequências** do editor. Na linha de baixo ficam as **categorias**, separadas por ponto e vírgula. O padrão é `Estratégico; Rotina; Não aplicável`, e você pode escrever outras.
-2. **Adicione slides 📋 Classificação.** Cada um tem até **3 ações**, e em cada ação você marca o **gabarito oficial**, que fica escondido da plateia. A plateia precisa classificar todas as ações do slide para enviar.
-   - **"Mostrar os votos ao vivo no telão"**: escolha em cada slide. Desmarcado, o telão mostra só quantos já responderam. Na visão do apresentador você sempre vê tudo.
-   - O cronômetro é opcional.
-3. **Adicione um 📊 Resultado da sequência** no ponto em que quiser revelar o gabarito. O telão mostra:
-   - o gabarito oficial e a % de votos de cada categoria;
-   - em vermelho, as ações com **50% ou mais de votos diferentes do gabarito** (somando todas as outras categorias);
-   - 10 ações por página. As setas passam as páginas.
-4. **↻ Revotar divergentes** cria a 2ª rodada logo depois do resultado, só com as ações divergentes, e um **Resultado da revotação**. O que continuar com 50% ou mais fica como **sem consenso**.
-5. **Novos itens entram logo depois do item selecionado** e herdam a sequência dele.
+1. **Crie o bloco** na caixa **📂 Blocos** do editor. A linha de baixo é o **modelo de opções**, separadas por ponto e vírgula, por exemplo `Estratégico; Rotina; Não aplicável`. Toda múltipla escolha nova do bloco já vem com essas opções, e você pode editá-las pergunta por pergunta.
+2. **Coloque as perguntas no bloco.** Use o campo **Bloco** do formulário. Novos itens entram logo depois do item selecionado e herdam o bloco dele.
+3. **Marque quais perguntas são confrontadas.** Na múltipla escolha, cada pergunta tem a opção **✅ Confrontar com o gabarito**, que só vale para resposta única. Ao marcar, escolha a **resposta oficial**, que fica escondida da plateia. Perguntas do bloco sem essa marca aparecem apenas no resumo final normal.
+4. **📊 Mostrar votos ao vivo no telão:** escolha em cada slide de múltipla escolha.
+   - Vem ligado nas perguntas normais e desligado quando o slide tem gabarito.
+   - Desligado, o telão mostra só quantos já responderam, e os votos aparecem quando você clica em **Encerrar votação**.
+   - Na visão do apresentador você sempre vê tudo.
+5. **Adicione um 📊 Resultado do bloco** no ponto em que quiser revelar o gabarito. Ele mostra:
+   - a resposta oficial e a % de votos de cada pergunta confrontada;
+   - em vermelho, as perguntas com **50% ou mais de votos diferentes da oficial**;
+   - 10 por página, passando com as setas.
+6. **↻ Revotar divergentes** cria a 2ª rodada logo depois do resultado, só com as divergentes, e um **Resultado da revotação**. O que continuar com 50% ou mais fica como **sem consenso**.
+
+Slides do tipo antigo "Classificação" são convertidos sozinhos em múltipla escolha com gabarito ao abrir a sala, mantendo o texto, as opções e as respostas oficiais.
 
 **Valores automáticos nos slides de texto:** clique numa caixa de texto e use **🔢 Valor automático**. Dá para inserir, por exemplo, "Divergências na 1ª rodada", "% de consenso", "Lista sem consenso" ou "Obra com mais divergência". Os números se atualizam sozinhos.
 
 **Relatórios:**
-- O resumo final tem um cartão por sequência, com a divergência por obra.
-- **⬇ CSV sequências** traz uma linha por ação e rodada, com os votos, o gabarito, a % de divergência, a situação e a divergência por obra.
+- O resumo final tem um cartão por bloco, com a divergência por obra.
+- **⬇ CSV blocos** traz uma linha por pergunta e rodada, com os votos, o gabarito, a % de divergência, a situação e a divergência por obra.
 
 ## Público esperado, presença e abstenção
 - No editor, preencha **👥 Público esperado**, no topo do quadro de obras.
@@ -88,7 +92,7 @@ Use para votações em etapas, como "Votação de Ações" e depois "Votação d
 - **Rodapé de cada pergunta:** visível para todos no telão, mostra **Na sala · Ausentes · Responderam · Faltam**.
   - Na sala = Responderam + Faltam.
   - Previsto = Na sala + Ausentes.
-- **🤐 Permitir "Prefiro não opinar":** marque na múltipla escolha, na escala ou na classificação, onde vale por ação. A abstenção **fica fora das porcentagens e do cálculo de divergência**. No resultado e no CSV ela aparece contada à parte.
+- **🤐 Permitir "Prefiro não opinar":** marque na múltipla escolha ou na escala. A abstenção **fica fora das porcentagens e do cálculo de divergência**. No resultado e no CSV ela aparece contada à parte.
 
 ## Duas telas (notebook + projetor)
 1. Ligue o notebook no projetor em modo **Estender** (Windows: tecla **Win + P → Estender**).
@@ -104,7 +108,7 @@ Use para votações em etapas, como "Votação de Ações" e depois "Votação d
 
 **Reações:** depois de responder, e nas telas de espera e nos slides, o celular mostra 👍 👏 ❤️ 😮 😂 ❓. Os emojis sobem no telão, sem identificar quem mandou, no máximo 1 a cada 2 segundos por pessoa. Use o botão **😀 Reações on/off** para desligar em momentos sérios.
 
-> ⚠️ **Atualize as regras do banco:** esta versão tem regras novas (reações, locais, trava de nome/local e sequências). Cole de novo o conteúdo de `database.rules.json` em Realtime Database → Regras e clique em **Publicar**. Sem isso, as reações não funcionam.
+> ⚠️ **Atualize as regras do banco:** esta versão tem regras novas (reações, locais, trava de nome/local e blocos). Cole de novo o conteúdo de `database.rules.json` em Realtime Database → Regras e clique em **Publicar**. Sem isso, as reações não funcionam.
 
 ## Teste de carga (antes do evento)
 1. Abra `https://SEU-USUARIO.github.io/votacao/teste-carga.html?c=CÓDIGO` **no mesmo navegador do apresentador**.
