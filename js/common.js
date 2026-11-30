@@ -41,20 +41,36 @@ export const TYPES = {
   quiz:      { label: "Quiz com ranking",     icon: "🏆" },
   qa:        { label: "Perguntas da plateia", icon: "🙋" },
   slide:     { label: "Slide de texto",       icon: "📝" },
+  classify:  { label: "Classificação (gabarito)", icon: "📋" },
+  result:    { label: "Resultado da sequência", icon: "📊" },
 };
+
+// Sequências: categorias padrão da classificação e suas cores
+export const DEFAULT_CATEGORIES = ["Estratégico", "Rotina", "Não aplicável"];
+export const CAT_COLORS = ["#fab32a", "#3d7bd9", "#9aa0a6", "#2e9a7e", "#d6303c", "#b48cff", "#ff8a5b", "#4fd1e8"];
+/** Escolha única por item, como na múltipla escolha (classificação e múltipla escolha usam a mesma tela). */
+export const isChoiceLike = (q) => !!q && (q.type === "choice" || q.type === "classify");
 
 /** Sub-perguntas de um slide de múltipla escolha (1 a 3). A 1ª usa os campos do próprio slide. */
 export function subsOf(q) {
   const first = { title: q.title || "", options: toArray(q.options), multi: !!q.multi };
+  if (q.type === "classify") {
+    const opts = toArray(q._opts).length ? toArray(q._opts) : DEFAULT_CATEGORIES;
+    return toArray(q.items).slice(0, 3).map((it) => ({ title: it.text || "", options: opts, multi: false }));
+  }
   if (q.type !== "choice") return [first];
   return [first, ...toArray(q.extra).map((x) => ({ title: x.title || "", options: toArray(x.options), multi: !!x.multi }))].slice(0, 3);
 }
 /** Resposta da sub-pergunta k (v, v1, v2). */
 export const subAnswer = (resp, k) => (resp ? resp[k === 0 ? "v" : "v" + k] : undefined);
 /** Pergunta com cronômetro? (quiz sempre; múltipla escolha se tiver tempo definido) */
-export const isTimed = (q) => !!q && (q.type === "quiz" || (q.type === "choice" && Number(q.time) > 0));
+export const isTimed = (q) => !!q && (q.type === "quiz" || (isChoiceLike(q) && Number(q.time) > 0));
 
 // Cores dos balões do logo do Workshop SMS (+ versões claras)
+// Reações ao vivo (chave gravada no banco → emoji)
+export const REACTIONS = [["like", "👍"], ["clap", "👏"], ["heart", "❤️"], ["wow", "😮"], ["laugh", "😂"], ["q", "❓"]];
+export const REACT_EMOJI = Object.fromEntries(REACTIONS);
+
 export const COLORS = ["#fab32a", "#2e9a7e", "#3d7bd9", "#d6303c", "#f6d08a", "#7fcdb5", "#8fb2ec", "#ef8a92"];
 
 export function esc(s) {
@@ -87,8 +103,14 @@ export function quizPoints(resp, startedAt, timeSec, correct) {
   return Math.round(1000 - 500 * frac);
 }
 
+export const ABSTAIN = -1;
+export const ABSTAIN_LABEL = "Prefiro não opinar";
+/** Resposta é uma abstenção? (valor -1, sozinho ou dentro de lista) */
+export const isAbstain = (v) => Number(v) === ABSTAIN || (Array.isArray(v) && v.map(Number).includes(ABSTAIN));
+
 export function describeAnswer(q, v, opts = toArray(q.options)) {
-  if (q.type === "choice" || q.type === "quiz") return (Array.isArray(v) ? v : [v]).map((i) => opts[i] ?? "?").join(", ");
+  if (isAbstain(v)) return ABSTAIN_LABEL;
+  if (q.type === "choice" || q.type === "quiz" || q.type === "classify") return (Array.isArray(v) ? v : [v]).map((i) => opts[i] ?? "?").join(", ");
   if (q.type === "scale") return `${v} de ${q.max || 5}`;
   if (q.type === "wordcloud") return toArray(v).join(", ");
   return String(v ?? "");

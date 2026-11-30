@@ -1,7 +1,7 @@
 // Tela do participante (celular da plateia)
 import {
-  configOk, signIn, r, get, set, push, onValue, onDisconnect, serverTimestamp,
-  startClock, serverNow, esc, toArray, quizPoints, describeAnswer, toast, COLORS, CONFIG_MSG, subsOf, subAnswer, isTimed,
+  configOk, signIn, r, get, set, update, push, onValue, onDisconnect, serverTimestamp,
+  startClock, serverNow, esc, toArray, quizPoints, describeAnswer, toast, COLORS, CONFIG_MSG, subsOf, subAnswer, isTimed, REACTIONS, isChoiceLike, CAT_COLORS, ABSTAIN_LABEL,
 } from "./common.js";
 
 const app = document.getElementById("app");
@@ -50,42 +50,73 @@ async function join() {
     return showJoin("Não foi possível conectar. Verifique sua internet e tente de novo.");
   }
   history.replaceState(null, "", `?c=${code}`);
-  const saved = localStorage.getItem("votaai-name");
-  if (saved === null) askName();
-  else enter(saved);
+  // já se cadastrou nesta sala (mesmo celular/navegador)? entra direto
+  let me = null, locais = {};
+  try {
+    me = (await get(r(`rooms/${code}/participants/${user.uid}`))).val();
+    locais = (await get(r(`rooms/${code}/locais`))).val() || {};
+  } catch (e) { console.error(e); }
+  const needLocal = Object.keys(locais).length > 0;
+  if (me && me.n && (!needLocal || me.l)) return enter(me.n, false);
+  askProfile(locais);
 }
 
-function askName() {
+// Nome + local: obrigatórios e escolhidos uma única vez por sala
+function askProfile(locais) {
+  const list = Object.entries(locais).sort((a, b) => (a[1].order ?? 0) - (b[1].order ?? 0) || String(a[1].name).localeCompare(b[1].name));
+  const needLocal = list.length > 0;
   app.innerHTML = `
-  <div class="card center">
-    <div class="big-icon">👋</div>
-    <h1>Como você se chama?</h1>
-    <p class="muted">Seu nome aparece no ranking dos quizzes.</p>
-    <form id="nameForm" class="stack">
-      <input id="nameInput" class="input" maxlength="30" placeholder="Seu nome ou apelido" autocomplete="nickname">
-      <button class="btn primary big">Continuar</button>
-      <button type="button" id="anon" class="btn ghost">Entrar sem nome</button>
+  <div class="card">
+    <div class="center"><div class="big-icon">👋</div><h1>Identificação</h1>
+    <p class="muted">Preencha para participar.</p></div>
+    <form id="profForm" class="stack">
+      <label class="lbl">Nome</label>
+      <input id="nameInput" class="input" maxlength="30" placeholder="Seu nome" autocomplete="name" value="${esc(localStorage.getItem("votaai-name") || "")}">
+      ${needLocal ? `<label class="lbl">Local / obra</label>
+      <select id="localInput" class="input select">
+        <option value="" disabled selected>Selecione onde você trabalha</option>
+        ${list.map(([id, l]) => `<option value="${esc(id)}">${esc(l.name)}</option>`).join("")}
+      </select>` : ""}
+      <p class="lock-note">⚠️ Confira antes de continuar: <b>não será possível alterar depois.</b></p>
+      <button class="btn primary big" id="profBtn" disabled>Continuar</button>
     </form>
   </div>`;
-  const input = document.getElementById("nameInput");
-  input.focus();
-  document.getElementById("nameForm").onsubmit = (e) => {
+  const nameIn = document.getElementById("nameInput");
+  const locIn = document.getElementById("localInput");
+  const btn = document.getElementById("profBtn");
+  const check = () => { btn.disabled = nameIn.value.trim().length < 2 || (needLocal && !locIn.value); };
+  nameIn.oninput = check;
+  if (locIn) locIn.onchange = check;
+  check();
+  nameIn.focus();
+  document.getElementById("profForm").onsubmit = async (e) => {
     e.preventDefault();
-    const n = input.value.trim().slice(0, 30);
-    localStorage.setItem("votaai-name", n);
-    enter(n);
+    check();
+    if (btn.disabled) return;
+    const n = nameIn.value.trim().slice(0, 30);
+    const data = { n, on: true, t: serverTimestamp() };
+    if (needLocal) data.l = locIn.value;
+    btn.disabled = true;
+    try {
+      await set(r(`rooms/${code}/participants/${user.uid}`), data);
+      localStorage.setItem("votaai-name", n);
+      enter(n, true);
+    } catch (err) {
+      console.error(err);
+      toast("Não foi possível entrar. Tente de novo.");
+      btn.disabled = false;
+    }
   };
-  document.getElementById("anon").onclick = () => { localStorage.setItem("votaai-name", ""); enter(""); };
 }
 
 function enter(n) {
   name = n;
   app.innerHTML = `<div class="card center"><div class="spinner"></div></div>`;
   const pref = r(`rooms/${code}/participants/${user.uid}`);
-  // presença: marca online e, se cair a conexão, offline
+  // presença: marca online e, se cair a conexão, offline (nome e local não mudam)
   onValue(r(".info/connected"), (s) => {
     if (s.val() !== true) return;
-    onDisconnect(pref).update({ on: false }).then(() => set(pref, { n: name, on: true, t: serverTimestamp() }));
+    onDisconnect(pref).update({ on: false }).then(() => update(pref, { on: true, t: serverTimestamp() }));
   });
   startClock();
   onValue(r(`rooms/${code}/title`), (s) => {
@@ -108,7 +139,24 @@ function watchQuestion() {
   watchedQid = qid;
   question = undefined; mine = undefined; qaItems = {}; editing = false; selection = []; choiceSel = [[], [], []];
   if (!qid) return;
-  qUnsubs.push(onValue(r(`rooms/${code}/questions/${qid}`), (s) => { question = s.val(); render(); }));
+  let rawQ, seqOpts = null, seqUnsub = null, seqWatched = null;
+  const compose = () => {
+    question = rawQ && rawQ.type === "classify" ? (seqOpts === null && rawQ.seq ? undefined : { ...rawQ, _opts: seqOpts || undefined }) : rawQ;
+    render();
+  };
+  qUnsubs.push(onValue(r(`rooms/${code}/questions/${qid}`), (s) => {
+    rawQ = s.val();
+    const sid = rawQ && rawQ.type === "classify" ? rawQ.seq || null : null;
+    if (sid !== seqWatched) {
+      if (seqUnsub) seqUnsub();
+      seqWatched = sid; seqOpts = null; seqUnsub = null;
+      if (sid) {
+        seqUnsub = onValue(r(`rooms/${code}/seqs/${sid}/options`), (x) => { seqOpts = toArray(x.val()); compose(); });
+        qUnsubs.push(() => seqUnsub && seqUnsub());
+      }
+    }
+    compose();
+  }));
   qUnsubs.push(onValue(r(`rooms/${code}/responses/${qid}/${user.uid}`), (s) => { mine = s.val(); render(); }));
   qUnsubs.push(onValue(r(`rooms/${code}/qa/${qid}`), (s) => { qaItems = s.val() || {}; renderQaList(); }));
 }
@@ -116,7 +164,7 @@ function watchQuestion() {
 // ---------- Renderização ----------
 function screenKey() {
   return JSON.stringify([
-    state.view, state.qid, !!state.open, state.correct ?? null, state.startedAt ?? null,
+    state.view, state.qid, !!state.open, state.correct ?? null, state.startedAt ?? null, state.reactions !== false,
     question === undefined ? "u" : question, mine === undefined ? "u" : !!mine, editing,
   ]);
 }
@@ -129,7 +177,35 @@ function render() {
   timerInt = null;
   app.innerHTML = buildScreen();
   bindScreen();
+  addReactBar();
 }
+
+// ---------- Reações ao vivo ----------
+// Aparecem só fora dos formulários: depois de responder, nas telas de espera e nos slides.
+let lastReact = 0;
+function addReactBar() {
+  if (state.reactions === false || !user) return;
+  if (app.querySelector("form, [data-act=send], .qopt:not(:disabled), .spinner")) return;
+  app.insertAdjacentHTML("beforeend", `<div class="react-bar">
+    <div class="react-hint">Mande uma reação para o telão</div>
+    <div class="react-row">${REACTIONS.map(([k, e]) => `<button class="react-btn" data-react="${k}" aria-label="${k}">${e}</button>`).join("")}</div>
+  </div>`);
+}
+
+app.addEventListener("click", (e) => {
+  const b = e.target.closest(".react-btn");
+  if (!b) return;
+  const now = Date.now();
+  const bar = b.closest(".react-bar");
+  if (now - lastReact < 2000) { bar.classList.remove("shake"); void bar.offsetWidth; bar.classList.add("shake"); return; }
+  lastReact = now;
+  b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop");
+  bar.classList.add("cooling");
+  setTimeout(() => bar.classList.remove("cooling"), 2000);
+  const where = state.view === "question" && state.qid ? state.qid : state.view || "lobby";
+  Promise.resolve(push(r(`rooms/${code}/reactions`), { e: b.dataset.react, t: serverTimestamp(), q: String(where).slice(0, 40) }))
+    .catch(() => toast("As reações estão desligadas agora."));
+});
 
 function msgCard(icon, title, text = "") {
   return `<div class="card center"><div class="big-icon">${icon}</div><h2>${esc(title)}</h2>${text ? `<p class="muted">${esc(text)}</p>` : ""}</div>`;
@@ -145,6 +221,7 @@ function buildScreen() {
 
   const q = question;
   if (q.type === "slide") return msgCard("👀", "Olhe para a tela");
+  if (q.type === "result") return msgCard("📊", "Resultado no telão", "Confira a comparação com o gabarito oficial.");
   if (q.type === "qa") return qaScreen(q);
   if (q.type === "quiz") return quizScreen(q);
   if (isTimed(q) && !state.open) {
@@ -153,7 +230,7 @@ function buildScreen() {
   }
   if (mine && !editing) {
     const subs = subsOf(q);
-    const echo = q.type === "choice"
+    const echo = isChoiceLike(q)
       ? subs.map((sq, k) => `${subs.length > 1 ? `<small>${esc(sq.title)}</small>` : ""}${esc(describeAnswer(q, subAnswer(mine, k), sq.options))}`).join("<hr>")
       : esc(describeAnswer(q, mine.v));
     return `<div class="card center">
@@ -170,20 +247,21 @@ function buildScreen() {
 function formScreen(q) {
   const head = `<h2 class="q-title">${esc(q.title)}</h2>`;
   const send = `<button class="btn primary big" data-act="send" disabled>Enviar</button>`;
-  if (q.type === "choice") {
+  if (isChoiceLike(q)) {
     const subs = subsOf(q);
     const timer = isTimed(q) ? `<div class="timer"><div class="timer-fill"></div></div><p class="timer-text"></p>` : "";
     const blocks = subs.map((sq, k) => `
       <div class="sub-q">
-        ${subs.length > 1 ? `<div class="sub-num">Pergunta ${k + 1} de ${subs.length}</div>` : ""}
+        ${subs.length > 1 ? `<div class="sub-num">${q.type === "classify" ? "Ação" : "Pergunta"} ${k + 1} de ${subs.length}</div>` : ""}
         <h2 class="q-title">${esc(sq.title)}</h2>
         ${sq.multi ? `<p class="muted small">Pode escolher mais de uma</p>` : ""}
         <div class="options" data-k="${k}">${sq.options.map((o, i) => `
-          <button class="option" data-i="${i}" style="--c:${COLORS[i % COLORS.length]}"><span class="dot"></span><span>${esc(o)}</span></button>`).join("")}
+          <button class="option" data-i="${i}" style="--c:${(q.type === "classify" ? CAT_COLORS : COLORS)[i % COLORS.length]}"><span class="dot"></span><span>${esc(o)}</span></button>`).join("")}
+          ${q.abstain ? `<button class="option abst" data-i="-1" style="--c:#8a8284"><span class="dot"></span><span>${ABSTAIN_LABEL}</span></button>` : ""}
         </div>
       </div>`).join("");
     return `<div class="card">${timer}${blocks}
-      ${subs.length > 1 ? `<p class="muted small center" id="missing">Responda todas as perguntas para enviar</p>` : ""}${send}</div>`;
+      ${subs.length > 1 ? `<p class="muted small center" id="missing">Responda ${q.type === "classify" ? "todas as ações" : "todas as perguntas"} para enviar</p>` : ""}${send}</div>`;
   }
   if (q.type === "scale") {
     const max = Number(q.max) || 5;
@@ -191,6 +269,7 @@ function formScreen(q) {
     return `<div class="card">${head}
       <div class="scale-row" style="--n:${max}">${btns}</div>
       <div class="scale-labels"><span>${esc(q.minLabel || "")}</span><span>${esc(q.maxLabel || "")}</span></div>
+      ${q.abstain ? `<button class="scale-btn scale-abst" data-i="-1">${ABSTAIN_LABEL}</button>` : ""}
       ${send}</div>`;
   }
   if (q.type === "wordcloud") {
@@ -253,7 +332,7 @@ function renderQaList() {
   el.innerHTML = items.length
     ? items.map((it) => `
       <div class="qa-item ${it.done ? "done" : ""}">
-        <div class="qa-text">${esc(it.text)}<div class="qa-meta">${esc(it.n || "Anônimo")}${it.done ? " · respondida ✓" : ""}</div></div>
+        <div class="qa-text">${esc(it.text)}${it.uid === user.uid || it.done ? `<div class="qa-meta">${it.uid === user.uid ? "Sua pergunta" : ""}${it.uid === user.uid && it.done ? " · " : ""}${it.done ? "respondida ✓" : ""}</div>` : ""}</div>
         <button class="vote ${it.voted ? "on" : ""}" data-id="${it.id}">👍 <b>${it.count}</b></button>
       </div>`).join("")
     : `<p class="muted center">Nenhuma pergunta ainda. Seja a primeira pessoa!</p>`;
@@ -268,7 +347,12 @@ function bindScreen() {
       const i = Number(b.dataset.i);
       const k = Number(b.parentElement.dataset.k);
       const subs = subsOf(question);
-      if (subs[k].multi) {
+      if (i === -1 || choiceSel[k].includes(-1)) {
+        // "Prefiro não opinar" não se mistura com as outras opções
+        b.parentElement.querySelectorAll(".selected").forEach((x) => x.classList.remove("selected"));
+        choiceSel[k] = [i];
+        b.classList.add("selected");
+      } else if (subs[k].multi) {
         choiceSel[k] = choiceSel[k].includes(i) ? choiceSel[k].filter((x) => x !== i) : [...choiceSel[k], i];
         b.classList.toggle("selected");
       } else {
@@ -285,7 +369,7 @@ function bindScreen() {
   app.querySelectorAll(".scale-btn").forEach((b) => {
     b.onclick = () => {
       selection = [Number(b.dataset.i)];
-      b.parentElement.querySelectorAll(".selected").forEach((x) => x.classList.remove("selected"));
+      app.querySelectorAll(".scale-btn.selected").forEach((x) => x.classList.remove("selected"));
       b.classList.add("selected");
       sendBtn.disabled = false;
     };
@@ -331,12 +415,12 @@ async function submit() {
   const q = question;
   const sendBtn = app.querySelector('[data-act="send"]');
   let v;
-  if (q.type === "choice") {
+  if (isChoiceLike(q)) {
     const subs = subsOf(q);
     if (!subs.every((_, k) => choiceSel[k].length)) return;
     if (timeUp()) return toast("Tempo esgotado!");
     const payload = { t: serverTimestamp(), n: name };
-    subs.forEach((sq, k) => { payload[k === 0 ? "v" : "v" + k] = sq.multi ? [...choiceSel[k]].sort((a, b) => a - b) : choiceSel[k][0]; });
+    subs.forEach((sq, k) => { payload[k === 0 ? "v" : "v" + k] = choiceSel[k].includes(-1) ? -1 : sq.multi ? [...choiceSel[k]].sort((a, b) => a - b) : choiceSel[k][0]; });
     sendBtn.disabled = true;
     try {
       await set(r(`rooms/${code}/responses/${state.qid}/${user.uid}`), payload);
@@ -385,7 +469,7 @@ async function submitQa(e) {
   const text = ta.value.trim().slice(0, 300);
   if (!text) return;
   try {
-    await push(r(`rooms/${code}/qa/${state.qid}`), { text, n: name, uid: user.uid, t: serverTimestamp() });
+    await push(r(`rooms/${code}/qa/${state.qid}`), { text, uid: user.uid, t: serverTimestamp() });
     ta.value = "";
     toast("Pergunta enviada!");
   } catch (err) {
