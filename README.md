@@ -75,7 +75,7 @@ Um bloco é um grupo de perguntas com resultado próprio, como "Ações menos ad
 5. **Adicione um 📊 Resultado do bloco** no ponto em que quiser revelar o gabarito. Ele mostra:
    - a resposta oficial e a % de votos de cada pergunta confrontada;
    - em vermelho, as perguntas com **50% ou mais de votos diferentes da oficial**;
-   - 10 por página, passando com as setas.
+   - primeiro as **com divergência**, depois as **com consenso**; as páginas se ajustam ao tamanho da tela e o telão mostra "Página X de Y". O botão de revotar funciona em qualquer página.
 6. **↻ Revotar divergentes** cria a 2ª rodada logo depois do resultado, só com as divergentes, e um **Resultado da revotação**. O que continuar com 50% ou mais fica como **sem consenso**.
 
 Slides do tipo antigo "Classificação" são convertidos sozinhos em múltipla escolha com gabarito ao abrir a sala, mantendo o texto, as opções e as respostas oficiais.

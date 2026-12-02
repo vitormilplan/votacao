@@ -899,7 +899,7 @@ function renderControls() {
     mid = pages > 1 ? `<span class="pos">Página ${Number(st.page || 0) + 1}/${pages}</span>` : "";
     if (Number(q.round || 1) === 1) {
       const n = seqStats(q.seq, { all: true }).div1.length;
-      mid += `<button data-act="revote" class="btn ${n ? "primary" : "ghost"}" ${n ? "" : "disabled"} title="Cria uma nova rodada só com as ações divergentes">↻ Revotar divergentes (${n})</button>`;
+      mid += `<button data-act="revote" class="btn ${n ? "primary" : "ghost"}" ${n ? "" : "disabled"} title="Cria uma nova rodada só com as perguntas divergentes (vale em qualquer página)">↻ Revotar divergentes (${n})</button>`;
     }
   } else if (q && isTimed(q)) {
     if (st.open) mid = `<button data-act="closeQuiz" class="btn warn">⏹ Encerrar agora</button>`;
@@ -918,7 +918,7 @@ function renderControls() {
     <button data-act="lobby" class="btn ghost" title="Tela de entrada (Q)">📱 QR code</button>
     <button data-act="leaderboard" class="btn ghost">🏆 Ranking</button>
     <button data-act="summary" class="btn ghost">📈 Resumo</button>
-    <button data-act="toggleReact" class="btn ghost" title="Liga/desliga os emojis no telão">${st.reactions === false ? "😶 Reações off" : "😀 Reações on"}</button>
+    <button data-act="toggleReact" class="btn ghost" title="Clique para ${st.reactions === false ? "ligar" : "desligar"} as reações da plateia">${st.reactions === false ? "😶 Reações desligadas" : "😀 Reações ligadas"}</button>
     ${pv ? `<button data-act="openTelao" class="btn ghost">🖥 Abrir telão</button>` : `<button data-act="fullscreen" class="btn ghost" title="Tela cheia (F)">⛶</button>`}
     <button data-act="exit" class="btn ghost">✕ Editar</button>`;
 }
@@ -1126,6 +1126,7 @@ function fill() {
   if (q.type === "result") return fillResult(q, st);
   const closedTxt = st.open || q.type === "quiz" || (isTimed(q) && st.startedAt == null) ? "" : " · votação encerrada";
   if (rc) setHtml(rc, presenceHtml(q, st, closedTxt));
+  fitViz();
   if (!pv && st.showResults === false && !isTimed(q)) return;
   if (isChoiceLike(q) && !pv) {
     // telão: sem "ao vivo", o resultado só aparece depois de encerrar a votação
@@ -1562,6 +1563,15 @@ function slideStageHtml(sl) {
 
 /** Escala cada slide para caber no espaço disponível, mantendo 16:9. */
 function fitSlides() {
+  document.querySelectorAll(".res-box").forEach((box) => {
+    const p = box.parentElement.getBoundingClientRect();
+    const k = Math.max(0.05, Math.min(p.width / RES_W, p.height / RES_H));
+    box.style.width = `${RES_W * k}px`;
+    box.style.height = `${RES_H * k}px`;
+    const c = box.querySelector(".res-canvas");
+    if (c) c.style.transform = `scale(${k})`;
+  });
+  fitViz();
   document.querySelectorAll(".slide-fit").forEach((fit) => {
     const box = fit.parentElement.getBoundingClientRect();
     const k = Math.max(0.05, Math.min(box.width / SLIDE_W, box.height / SLIDE_H));
@@ -2320,11 +2330,14 @@ function seqStats(sid, opts = {}) {
   };
 }
 
+const resPageCount = {};
+const RES_W = 1640, RES_H = 800;
+/** Nº de páginas do resultado: calculado ao desenhar, pelo que cabe de verdade na tela. */
 function resultPages(q) {
-  const st = seqStats(q.seq);
-  const n = Number(q.round || 1) === 2 ? st.div1.length : st.rows.length;
-  return Math.max(1, Math.ceil(n / 10));
+  return resPageCount[q?.id ?? room.state?.qid] || 1;
 }
+/** Não repete a numeração quando o título já começa com número ("01 - …"). */
+const rowNum = (x) => (/^\s*\d/.test(x.text || "") ? "" : String(x.n).padStart(2, "0"));
 
 function stackBar(row, cats) {
   if (!row.voters) return `<div class="votebar empty">sem votos</div>`;
@@ -2339,57 +2352,111 @@ function fillResult(q, st) {
   const round = Number(q.round || 1);
   const S = seqStats(q.seq);
   const name = room.seqs?.[q.seq]?.name || "Bloco";
-  const page = Number(st.page || 0);
   const legend = `<div class="res-legend">${S.sharedCats ? S.cats.map((c, i) => `<span><i style="background:${CAT_COLORS[i % CAT_COLORS.length]}"></i>${esc(c)}</span>`).join("") : ""}<span class="res-rule">Divergência = votos diferentes do gabarito · destaque a partir de 50% · abstenções ficam fora do cálculo</span></div>`;
   const f = activeFilter();
   const ftag = f ? `<span class="filter-tag">📍 ${esc(localName(f))}</span>` : "";
-  let html;
+  const abstTxt = (x) => (x.abst ? `<div class="abst-mini">${x.voters} votos · ${x.abst} ${x.abst === 1 ? "abstenção" : "abstenções"}</div>` : "");
+  const grp = (cls, label, n, cols) => ({ head: true, label, html: (cont) => `<tr class="grp ${cls}"><td colspan="${cols}">${label} <span class="grp-n">${n}</span>${cont ? ` <span class="grp-cont">(continuação)</span>` : ""}</td></tr>` });
+  let head, thead, items = [], tcls = "res-table", cols;
   if (round === 1) {
-    const rows = S.rows.slice(page * 10, page * 10 + 10);
-    const pages = Math.max(1, Math.ceil(S.rows.length / 10));
+    cols = 5;
     const consenso = S.voted.length ? 1 - S.voted.filter((x) => x.divergent).length / S.voted.length : 0;
-    html = `<div class="res-head">
-        <div><div class="seq-tag" style="--c:${seqColor(q.seq)}">📂 ${esc(name)}</div><h1 class="qtitle">Gabarito oficial × votação ${ftag}</h1></div>
-        <div class="kpis">
-          <div class="kpi"><b>${S.voters}</b><span>votantes</span></div>
-          <div class="kpi"><b>${S.rows.length}</b><span>perguntas</span></div>
-          <div class="kpi bad"><b>${S.div1.length}</b><span>com divergência</span></div>
-          <div class="kpi"><b>${pct(consenso)}</b><span>de consenso</span></div>
-        </div>
-      </div>
-      <table class="res-table"><thead><tr><th></th><th class="l">Pergunta</th><th>Gabarito oficial</th><th class="l">Votos da sala</th><th>Divergência</th></tr></thead>
-      <tbody>${rows.map((x) => `<tr class="${x.divergent ? "div" : ""}">
-        <td class="n">${String(x.n).padStart(2, "0")}</td>
+    head = `<div><div class="seq-tag" style="--c:${seqColor(q.seq)}">📂 ${esc(name)}</div><h1 class="qtitle">Gabarito oficial × votação ${ftag}</h1></div>
+      <div class="kpis">
+        <div class="kpi"><b>${S.voters}</b><span>votantes</span></div>
+        <div class="kpi"><b>${S.rows.length}</b><span>perguntas</span></div>
+        <div class="kpi bad"><b>${S.div1.length}</b><span>com divergência</span></div>
+        <div class="kpi"><b>${pct(consenso)}</b><span>de consenso</span></div>
+      </div>`;
+    thead = `<thead><tr><th></th><th class="l">Pergunta</th><th>Gabarito oficial</th><th class="l">Votos da sala</th><th>Divergência</th></tr></thead>`;
+    const row = (x) => `<tr class="${x.divergent ? "div" : ""}">
+        <td class="n">${rowNum(x)}</td>
         <td class="a">${esc(x.text)}</td>
         <td class="c">${offChip(x.official, x.options)}</td>
-        <td class="v">${stackBar(x, x.options)}${x.abst ? `<div class="abst-mini">${x.voters} votos · ${x.abst} ${x.abst === 1 ? "abstenção" : "abstenções"}</div>` : ""}</td>
+        <td class="v">${stackBar(x, x.options)}${abstTxt(x)}</td>
         <td class="d">${x.voters && x.official >= 0 ? `<b>${pct(x.div)}</b>${x.divergent ? `<span class="div-badge">⚠ divergência</span>` : ""}` : "–"}</td>
-      </tr>`).join("") || `<tr><td colspan="5" class="waiting">Nenhuma pergunta marcada "Confrontar com o gabarito" neste bloco.</td></tr>`}</tbody></table>
-      <div class="res-foot">${legend}${pages > 1 ? `<span class="res-page">Página ${page + 1} de ${pages} · ${rows.filter((x) => x.divergent).length} divergência(s) nesta página</span>` : ""}</div>`;
+      </tr>`;
+    const g = [
+      ["bad", "⚠ Com divergência", S.rows.filter((x) => x.divergent)],
+      ["ok", "✓ Com consenso", S.rows.filter((x) => !x.divergent && x.voters > 0 && x.official >= 0)],
+      ["wait", "Aguardando votos", S.rows.filter((x) => !x.divergent && !(x.voters > 0 && x.official >= 0))],
+    ];
+    for (const [cls, label, list] of g) if (list.length) { items.push(grp(cls, label, list.length, cols)); list.forEach((x) => items.push({ html: () => row(x) })); }
+    if (!items.length) items.push({ html: () => `<tr><td colspan="5" class="waiting">Nenhuma pergunta marcada "Confrontar com o gabarito" neste bloco.</td></tr>` });
   } else {
-    const rows = S.div1.slice(page * 10, page * 10 + 10);
-    const pages = Math.max(1, Math.ceil(S.div1.length / 10));
-    html = `<div class="res-head">
-        <div><div class="seq-tag" style="--c:${seqColor(q.seq)}">📂 ${esc(name)} · 2ª rodada</div><h1 class="qtitle">Resultado da revotação ${ftag}</h1></div>
-        <div class="kpis">
-          <div class="kpi"><b>${S.div1.length}</b><span>revotadas</span></div>
-          <div class="kpi ok"><b>${S.resolved.length}</b><span>chegaram a consenso</span></div>
-          <div class="kpi bad"><b>${S.semConsenso.length}</b><span>sem consenso</span></div>
-        </div>
-      </div>
-      <table class="res-table r2"><thead><tr><th></th><th class="l">Pergunta</th><th>Gabarito oficial</th><th>1ª rodada</th><th class="l">Votos na 2ª rodada</th><th>2ª rodada</th><th>Situação</th></tr></thead>
-      <tbody>${rows.map((x) => {
-        const r2 = x.r2;
-        const sit = !r2 || !r2.voters ? `<span class="muted">aguardando</span>` : r2.divergent ? `<span class="sit bad">⚠ Sem consenso</span>` : `<span class="sit ok">✅ Consenso</span>`;
-        return `<tr class="${r2 && r2.voters && r2.divergent ? "div" : ""}">
-          <td class="n">${String(x.n).padStart(2, "0")}</td><td class="a">${esc(x.text)}</td>
-          <td class="c">${offChip(x.official, x.options)}</td><td class="d">${pct(x.div)}</td>
-          <td class="v">${r2 ? stackBar(r2, x.options) : `<div class="votebar empty">—</div>`}${r2 && r2.abst ? `<div class="abst-mini">${r2.voters} votos · ${r2.abst} ${r2.abst === 1 ? "abstenção" : "abstenções"}</div>` : ""}</td>
-          <td class="d"><b>${r2 && r2.voters ? pct(r2.div) : "–"}</b></td><td class="c">${sit}</td></tr>`;
-      }).join("") || `<tr><td colspan="7" class="waiting">Nenhuma pergunta com divergência na 1ª rodada.</td></tr>`}</tbody></table>
-      <div class="res-foot">${legend}${pages > 1 ? `<span class="res-page">Página ${page + 1} de ${pages}</span>` : ""}</div>`;
+    cols = 7; tcls += " r2";
+    head = `<div><div class="seq-tag" style="--c:${seqColor(q.seq)}">📂 ${esc(name)} · 2ª rodada</div><h1 class="qtitle">Resultado da revotação ${ftag}</h1></div>
+      <div class="kpis">
+        <div class="kpi"><b>${S.div1.length}</b><span>revotadas</span></div>
+        <div class="kpi ok"><b>${S.resolved.length}</b><span>chegaram a consenso</span></div>
+        <div class="kpi bad"><b>${S.semConsenso.length}</b><span>sem consenso</span></div>
+      </div>`;
+    thead = `<thead><tr><th></th><th class="l">Pergunta</th><th>Gabarito oficial</th><th>1ª rodada</th><th class="l">Votos na 2ª rodada</th><th>2ª rodada</th><th>Situação</th></tr></thead>`;
+    const row = (x) => {
+      const r2 = x.r2;
+      const sit = !r2 || !r2.voters ? `<span class="muted">aguardando</span>` : r2.divergent ? `<span class="sit bad">⚠ Sem consenso</span>` : `<span class="sit ok">✅ Consenso</span>`;
+      return `<tr class="${r2 && r2.voters && r2.divergent ? "div" : ""}">
+        <td class="n">${rowNum(x)}</td><td class="a">${esc(x.text)}</td>
+        <td class="c">${offChip(x.official, x.options)}</td><td class="d">${pct(x.div)}</td>
+        <td class="v">${r2 ? stackBar(r2, x.options) : `<div class="votebar empty">—</div>`}${r2 ? abstTxt(r2) : ""}</td>
+        <td class="d"><b>${r2 && r2.voters ? pct(r2.div) : "–"}</b></td><td class="c">${sit}</td></tr>`;
+    };
+    const voted = (x) => x.r2 && x.r2.voters > 0;
+    const g = [
+      ["bad", "⚠ Sem consenso", S.div1.filter((x) => voted(x) && x.r2.divergent)],
+      ["ok", "✓ Chegaram a consenso", S.div1.filter((x) => voted(x) && !x.r2.divergent)],
+      ["wait", "Aguardando votos", S.div1.filter((x) => !voted(x))],
+    ];
+    for (const [cls, label, list] of g) if (list.length) { items.push(grp(cls, label, list.length, cols)); list.forEach((x) => items.push({ html: () => row(x) })); }
+    if (!items.length) items.push({ html: () => `<tr><td colspan="7" class="waiting">Nenhuma pergunta com divergência na 1ª rodada.</td></tr>` });
   }
-  setHtml(el, html);
+
+  // tela de tamanho fixo (igual no notebook e no projetor), ajustada ao espaço disponível
+  if (!el.querySelector(".res-canvas")) {
+    el.innerHTML = `<div class="res-fit"><div class="res-box"><div class="res-canvas">
+      <div class="res-head" id="resHead"></div>
+      <div class="res-body" id="resBody"></div>
+      <div class="res-foot" id="resFoot"></div></div></div></div>`;
+    fitSlides();
+  }
+  setHtml(document.getElementById("resHead"), head);
+  const foot = (pageTxt) => `${legend}${pageTxt}`;
+  const footEl = document.getElementById("resFoot");
+  setHtml(footEl, foot(`<span class="res-page">Página 1 de 1</span>`));
+
+  // mede cada linha e monta as páginas com o que cabe de verdade
+  const body = document.getElementById("resBody");
+  const m = document.createElement("div");
+  m.className = "res-measure";
+  m.innerHTML = `<table class="${tcls}">${thead}<tbody>${items.map((it) => it.html(false)).join("")}</tbody></table>`;
+  body.appendChild(m);
+  const SP = 6; // espaço entre linhas (border-spacing)
+  const hs = [...m.querySelectorAll("tbody > tr")].map((tr) => tr.offsetHeight + SP);
+  const avail = body.clientHeight - m.querySelector("thead").offsetHeight - SP * 2;
+  m.remove();
+  const pages = [];
+  let cur = [], used = 0, lastHead = null;
+  const flush = () => { if (cur.length) pages.push(cur); cur = []; used = 0; };
+  items.forEach((it, i) => {
+    const h = hs[i] || 40;
+    if (it.head) {
+      lastHead = { it, h };
+      if (cur.length && used + h + (hs[i + 1] || 0) > avail) flush(); // título não fica sozinho no fim da página
+      cur.push(it.html(false)); used += h;
+      return;
+    }
+    if (cur.length && used + h > avail && cur.some((x) => !x.startsWith('<tr class="grp'))) {
+      flush();
+      if (lastHead) { cur.push(lastHead.it.html(true)); used += lastHead.h; }
+    }
+    cur.push(it.html(false)); used += h;
+  });
+  flush();
+  const total = Math.max(1, pages.length);
+  const page = Math.min(Number(st.page || 0), total - 1);
+  setHtml(body, `<table class="${tcls}">${thead}<tbody>${(pages[page] || []).join("")}</tbody></table>`);
+  setHtml(footEl, foot(total > 1 ? `<span class="res-page">Página ${page + 1} de ${total}</span>` : ""));
+  if (resPageCount[st.qid] !== total) { resPageCount[st.qid] = total; renderControls(); }
 }
 
 // ----- revotação: cria a 2ª rodada logo depois do resultado -----
@@ -2451,7 +2518,7 @@ function seqSummaryCards() {
         <div class="ok"><b>${S.resolved.length}</b><span>resolvidas na 2ª rodada</span></div>
         <div class="bad"><b>${S.semConsenso.length}</b><span>sem consenso</span></div>
       </div>
-      ${list.length ? `<div class="seq-list"><h4>${S.revoted.length ? "Sem consenso" : "Com divergência"}</h4><ul>${list.map((x) => `<li><b>${String(x.n).padStart(2, "0")}</b> ${esc(x.text)} <span class="muted">· oficial: ${esc(x.options[x.official] || "–")}</span></li>`).join("")}</ul></div>` : `<p class="muted">Nenhuma divergência. 🎉</p>`}
+      ${list.length ? `<div class="seq-list"><h4>${S.revoted.length ? "Sem consenso" : "Com divergência"}</h4><ul>${list.map((x) => `<li>${rowNum(x) ? `<b>${rowNum(x)}</b> ` : ""}${esc(x.text)} <span class="muted">· oficial: ${esc(x.options[x.official] || "–")}</span></li>`).join("")}</ul></div>` : `<p class="muted">Nenhuma divergência. 🎉</p>`}
       ${byLocal.length ? `<div class="seq-list"><h4>Divergência por obra (1ª rodada)</h4><div class="hbars">${byLocal.map((x, i) => `<div class="hbar"><div class="hbar-top"><span>${esc(x.name)}</span><b>${x.div} de ${x.base} perguntas (${pct(x.div / x.base)})</b></div><div class="hbar-track"><div class="hbar-fill" style="width:${(x.div / x.base) * 100}%;background:${COLORS[i % COLORS.length]}"></div></div></div>`).join("")}</div></div>` : ""}
     </div>`;
   }).join("");
@@ -2508,7 +2575,7 @@ function tokValue(tok) {
   const [, sid, key] = tok.split(":");
   if (!room?.seqs?.[sid]) return "—";
   const S = seqStats(sid, { all: true });
-  const list = (arr) => (arr.length ? arr.map((x) => `${String(x.n).padStart(2, "0")}. ${esc(x.text)}`).join("<br>") : "nenhuma");
+  const list = (arr) => (arr.length ? arr.map((x) => `${rowNum(x) ? `${rowNum(x)}. ` : ""}${esc(x.text)}`).join("<br>") : "nenhuma");
   switch (key) {
     case "participantes": return String(S.voters);
     case "acoes": return String(S.rows.length);
@@ -2613,3 +2680,15 @@ function renderShapeBar() {
     setShape(f);
   }));
 }
+
+/** Se a enquete não couber acima da faixa do rodapé, reduz o conteúdo em vez de sobrepor. */
+function fitViz() {
+  document.querySelectorAll(".qview .viz").forEach((v) => {
+    const c = v.firstElementChild;
+    if (!c) return;
+    c.style.zoom = "";
+    const need = c.scrollHeight, have = v.clientHeight;
+    if (have > 0 && need > have + 2) c.style.zoom = Math.max(0.5, have / need).toFixed(3);
+  });
+}
+if (document.fonts?.ready) document.fonts.ready.then(() => { fitSlides(); if (typeof fill === "function" && room?.state) try { fill(); } catch (e) {} });

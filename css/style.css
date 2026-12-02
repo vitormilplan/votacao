@@ -714,3 +714,38 @@ body:has(.stage.slide-mode)::before { display: none; }
 .se-seq { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; margin-right: 12px; }
 .se-seq .input { padding: 6px 10px; min-height: 0; width: auto; max-width: 260px; }
 .tok-pop[hidden] { display: none !important; }
+
+/* ---------- Resultado do bloco em tela fixa (paginação pelo que cabe) ---------- */
+.res-fit { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.res-box { position: relative; flex-shrink: 0; }
+.res-canvas { position: absolute; left: 0; top: 0; width: 1640px; height: 800px; transform-origin: 0 0; display: flex; flex-direction: column; }
+.res-canvas .res-head { margin-bottom: 10px; flex-wrap: nowrap; }
+.res-canvas .qtitle { font-size: 54px; line-height: 1.1; }
+.res-canvas .seq-tag { font-size: 18px; }
+.res-canvas .kpi { min-width: 130px; padding: 10px 18px; }
+.res-canvas .kpi b { font-size: 34px; }
+.res-canvas .kpi span { font-size: 15px; }
+.res-body { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+.res-measure { position: absolute; left: 0; right: 0; top: 0; visibility: hidden; pointer-events: none; }
+.res-canvas .res-table th { font-size: 13px; }
+.res-canvas .res-table td { font-size: 20px; padding: 9px 14px; }
+.res-canvas .votebar span { font-size: 13px; }
+.res-canvas .res-foot { margin-top: 0; padding-top: 8px; flex-wrap: nowrap; min-height: 44px; }
+.res-canvas .res-legend { font-size: 15px; }
+.res-canvas .res-rule { font-size: 13px; }
+.res-canvas .res-page { font-size: 20px; font-weight: 800; color: #231f20; background: var(--accent); border-radius: 999px; padding: 6px 18px; white-space: nowrap; }
+.res-table tr.grp td { background: none; padding: 12px 6px 2px; font-weight: 800; font-size: 19px; letter-spacing: 0.02em; }
+.res-table tr.grp.bad td { color: #ff8a93; }
+.res-table tr.grp.ok td { color: var(--ok); }
+.res-table tr.grp.wait td { color: var(--muted); }
+.grp-n { display: inline-block; min-width: 28px; text-align: center; background: rgba(255, 255, 255, 0.1); border-radius: 999px; padding: 1px 9px; margin-left: 6px; font-size: 0.85em; }
+.grp-cont { color: var(--muted); font-weight: 600; font-size: 0.8em; }
+
+/* ---------- Faixa fixa da presença: a enquete nunca fica por baixo dos balões ---------- */
+.qview > .viz { overflow: hidden; }
+.qview > .qfoot { flex-shrink: 0; min-height: 60px; display: flex; align-items: center; justify-content: flex-end; padding-top: 8px; position: relative; z-index: 2; }
+@media (max-width: 1500px) {
+  .controls { gap: 6px; }
+  .controls .btn { padding: 8px 11px; font-size: 0.85rem; }
+  .controls .pos { font-size: 0.9rem; }
+}
