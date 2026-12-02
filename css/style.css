@@ -696,3 +696,21 @@ body:has(.stage.slide-mode)::before { display: none; }
 .conf-box .check { margin-top: 0; }
 .sub-block.conf { border-color: rgba(52, 165, 133, 0.55); background: rgba(52, 165, 133, 0.06); }
 .small-lbl { margin-top: 2px; font-size: 0.85rem; }
+
+/* ---------- Formas no slide ---------- */
+.sshape svg { display: block; overflow: visible; pointer-events: none; }
+.sshape { transform-origin: center; }
+.s-toolbar.no-sel .tb[data-cmd="shapemenu"] { opacity: 1; }
+.shape-pop { width: 250px; display: flex; flex-direction: column; gap: 2px; padding: 6px; }
+.tok-item { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: none; color: var(--text); font: inherit; font-size: 0.9rem; text-align: left; padding: 7px 10px; border-radius: 8px; cursor: pointer; }
+.tok-item:hover { background: var(--panel2); }
+.shp-ic { width: 22px; text-align: center; color: var(--accent); font-size: 1.05rem; }
+.shape-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 8px 12px; margin-bottom: 8px; }
+.shape-bar[hidden] { display: none; }
+.sb-grp { display: inline-flex; align-items: center; gap: 5px; }
+.sb-grp .small { margin-right: 3px; font-weight: 600; }
+.sw.on { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sw-none { background: transparent; color: var(--muted); font-size: 0.8rem; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
+.se-seq { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; margin-right: 12px; }
+.se-seq .input { padding: 6px 10px; min-height: 0; width: auto; max-width: 260px; }
+.tok-pop[hidden] { display: none !important; }

@@ -80,6 +80,12 @@ Um bloco é um grupo de perguntas com resultado próprio, como "Ações menos ad
 
 Slides do tipo antigo "Classificação" são convertidos sozinhos em múltipla escolha com gabarito ao abrir a sala, mantendo o texto, as opções e as respostas oficiais.
 
+**Slide de texto no bloco:** no topo do editor do slide há o campo **Bloco**, para deixar o slide junto com as perguntas daquele bloco na lista.
+
+**Formas nos slides:** no editor do slide, **⬛ Forma** insere retângulo, retângulo arredondado, círculo, triângulo, linha, seta, selo de visto e estrela. Com a forma selecionada aparece uma barra com preenchimento, contorno, espessura e transparência. **↻ Girar** gira 45° a cada clique, e Shift ao puxar o canto mantém a proporção.
+
+**Duplicar:** o botão **⧉** em cada item da lista copia o slide ou a pergunta inteira (opções, gabarito, notas, layout) para logo abaixo, sem os votos.
+
 **Valores automáticos nos slides de texto:** clique numa caixa de texto e use **🔢 Valor automático**. Dá para inserir, por exemplo, "Divergências na 1ª rodada", "% de consenso", "Lista sem consenso" ou "Obra com mais divergência". Os números se atualizam sozinhos.
 
 **Relatórios:**

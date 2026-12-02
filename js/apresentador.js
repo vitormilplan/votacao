@@ -214,6 +214,7 @@ function buildEditor() {
     const id = item.dataset.id;
     if (e.target.closest("[data-move]")) return moveQ(id, Number(e.target.closest("[data-move]").dataset.move));
     if (e.target.closest("[data-del]")) return deleteQ(id);
+    if (e.target.closest("[data-dup]")) return duplicateQ(id);
     flushSave();
     selectQ(id);
   };
@@ -293,7 +294,7 @@ function renderList() {
         <span class="q-name">${esc(q.title || "(sem título)")}</span>
         <span class="q-count" title="respostas">${q.type === "slide" || q.type === "result" ? "" : countResponses(q.id, q.type)}</span>
         <span class="q-tools">
-          <button data-move="-1" title="Subir">↑</button><button data-move="1" title="Descer">↓</button><button data-del title="Excluir">🗑</button>
+          <button data-move="-1" title="Subir">↑</button><button data-move="1" title="Descer">↓</button><button data-dup title="Duplicar">⧉</button><button data-del title="Excluir">🗑</button>
         </span>
       </div>`;
     }).join("")
@@ -345,6 +346,31 @@ function moveQ(id, dir) {
   const upd = {};
   qs.forEach((q, k) => (upd[`questions/${q.id}/order`] = k + 1));
   update(r(`rooms/${code}`), upd);
+}
+
+/** Copia o item inteiro (sem votos) para logo abaixo do original. */
+async function duplicateQ(id) {
+  flushSave();
+  if (sEditing) stopSlideEditing();
+  const src = room.questions?.[id];
+  if (!src) return;
+  const qs = sortedQs();
+  const key = push(r(`rooms/${code}/questions`)).key;
+  const data = JSON.parse(JSON.stringify(src));
+  delete data.auto; delete data.refs; // a cópia não fica presa à revotação de origem
+  if (data.round === 2 && data.type !== "result") delete data.round;
+  const upd = {};
+  const list = [...qs];
+  list.splice(qs.findIndex((q) => q.id === id) + 1, 0, { id: key });
+  list.forEach((q, k) => { if (q.id === key) data.order = k + 1; else if ((q.order ?? 0) !== k + 1) upd[`questions/${q.id}/order`] = k + 1; });
+  upd[`questions/${key}`] = data;
+  for (const part of ["answers", "slides", "notes"]) {
+    const v = room[part]?.[id];
+    if (v !== undefined && v !== null) upd[`${part}/${key}`] = JSON.parse(JSON.stringify(v));
+  }
+  await update(r(`rooms/${code}`), upd);
+  selectQ(key, data);
+  toast("Item duplicado (sem os votos).");
 }
 
 function deleteQ(id) {
@@ -1460,9 +1486,60 @@ function slideLogos(bg) {
     : `<img class="lg-milplan" src="img/milplan-branco.png" alt=""><span class="lg-sep"></span><img class="lg-ws" src="img/workshop.png" alt="">`;
 }
 
+const SHAPES = {
+  rect:     { label: "Retângulo", icon: "▬" },
+  round:    { label: "Retângulo arredondado", icon: "▢" },
+  ellipse:  { label: "Círculo / elipse", icon: "●" },
+  triangle: { label: "Triângulo", icon: "▲" },
+  line:     { label: "Linha", icon: "─" },
+  arrow:    { label: "Seta", icon: "➜" },
+  check:    { label: "Selo de visto", icon: "✔" },
+  star:     { label: "Estrela", icon: "★" },
+};
+const isLineShape = (e) => e.kind === "line" || e.kind === "arrow";
+
+/** Desenha a forma em SVG no tamanho real da caixa (não distorce o contorno). */
+function shapeSvg(e) {
+  const w = e.w, h = e.h, sw = e.sw || 0;
+  const fill = e.fill || "none";
+  const stroke = e.stroke && sw ? e.stroke : "none";
+  const a = `fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round"`;
+  const i = sw / 2;
+  let body;
+  switch (e.kind) {
+    case "round": { const rr = Math.min(w, h) * 0.18; body = `<rect x="${i}" y="${i}" width="${Math.max(0, w - sw)}" height="${Math.max(0, h - sw)}" rx="${rr}" ${a}/>`; break; }
+    case "ellipse": body = `<ellipse cx="${w / 2}" cy="${h / 2}" rx="${Math.max(0, w / 2 - i)}" ry="${Math.max(0, h / 2 - i)}" ${a}/>`; break;
+    case "triangle": body = `<polygon points="${w / 2},${i} ${w - i},${h - i} ${i},${h - i}" ${a}/>`; break;
+    case "star": {
+      const pts = [];
+      for (let k = 0; k < 10; k++) {
+        const ang = -Math.PI / 2 + (k * Math.PI) / 5, rad = k % 2 ? 0.4 : 1;
+        pts.push(`${(w / 2 + Math.cos(ang) * rad * (w / 2 - i)).toFixed(1)},${(h / 2 + 0.06 * h + Math.sin(ang) * rad * (h / 2 - i)).toFixed(1)}`);
+      }
+      body = `<polygon points="${pts.join(" ")}" ${a}/>`; break;
+    }
+    case "check": {
+      const lw = Math.max(4, Math.min(w, h) * 0.12);
+      body = `<ellipse cx="${w / 2}" cy="${h / 2}" rx="${Math.max(0, w / 2 - i)}" ry="${Math.max(0, h / 2 - i)}" ${a}/>
+        <polyline points="${w * 0.28},${h * 0.52} ${w * 0.44},${h * 0.68} ${w * 0.74},${h * 0.36}" fill="none" stroke="${e.mark || "#ffffff"}" stroke-width="${lw}" stroke-linecap="round" stroke-linejoin="round"/>`;
+      break;
+    }
+    case "line": case "arrow": {
+      const c = e.stroke || "#ffffff", t = Math.max(2, sw || 8), y = h / 2;
+      const head = e.kind === "arrow" ? Math.min(w * 0.4, t * 3.2) : 0;
+      body = `<line x1="${t / 2}" y1="${y}" x2="${w - head - (head ? 0 : t / 2)}" y2="${y}" stroke="${c}" stroke-width="${t}" stroke-linecap="${head ? "butt" : "round"}"/>`;
+      if (head) body += `<polygon points="${w - head},${y - head * 0.75} ${w},${y} ${w - head},${y + head * 0.75}" fill="${c}"/>`;
+      break;
+    }
+    default: body = `<rect x="${i}" y="${i}" width="${Math.max(0, w - sw)}" height="${Math.max(0, h - sw)}" ${a}/>`;
+  }
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="opacity:${e.op ?? 1}">${body}</svg>`;
+}
+
 function slideElHtml(id, e, editable) {
-  const pos = `left:${e.x}px;top:${e.y}px;width:${e.w}px;height:${e.h}px;z-index:${(e.z || 0) + 2};`;
+  const pos = `left:${e.x}px;top:${e.y}px;width:${e.w}px;height:${e.h}px;z-index:${(e.z || 0) + 2};${e.rot ? `transform:rotate(${e.rot}deg);` : ""}`;
   const cls = `sel ${editable ? "ed" : ""}`;
+  if (e.type === "shape") return `<div class="${cls} sshape" data-el="${id}" style="${pos}">${shapeSvg(e)}</div>`;
   if (e.type === "image") return `<div class="${cls} simg" data-el="${id}" style="${pos}"><img src="${e.src}" draggable="false" alt=""></div>`;
   return `<div class="${cls} stext" data-el="${id}" style="${pos}font-size:${e.size || 40}px;text-align:${e.align || "left"};${e.color ? `color:${e.color};` : ""}"><div class="stext-in">${renderTokens(e.html)}</div></div>`;
 }
@@ -1510,11 +1587,13 @@ function renderSlideEditor(el) {
   el.innerHTML = `<div class="slide-editor">
     <div class="se-top">
       <div class="type-tag">${TYPES.slide.icon} ${TYPES.slide.label}</div>
+      <span class="se-seq"><span class="muted small">Bloco</span> ${seqSelect("sSeq", room.questions?.[sQid]?.seq || "", true)}</span>
       <button class="btn primary" id="presentThis">▶ Apresentar a partir deste</button>
     </div>
     <div class="s-toolbar" id="sToolbar">
       <button class="tb" data-cmd="addText" title="Nova caixa de texto">＋ Texto</button>
       <label class="tb" title="Inserir imagem">🖼 Imagem<input type="file" accept="image/*" id="sImg" hidden></label>
+      <span class="tok-wrap"><button class="tb" data-cmd="shapemenu" title="Inserir forma">⬛ Forma ▾</button><div id="shapeMenu" class="tok-pop shape-pop" hidden>${Object.entries(SHAPES).map(([k, v]) => `<button class="tok-item" data-shape="${k}"><span class="shp-ic">${v.icon}</span> ${v.label}</button>`).join("")}</div></span>
       <span class="tb-sep"></span>
       <button class="tb" data-cmd="bold" title="Negrito (Ctrl+B)"><b>B</b></button>
       <button class="tb" data-cmd="italic" title="Itálico (Ctrl+I)"><i>I</i></button>
@@ -1533,10 +1612,12 @@ function renderSlideEditor(el) {
       <span class="tb-sep"></span>
       <button class="tb" data-cmd="front" title="Trazer para a frente">⬆ Frente</button>
       <button class="tb" data-cmd="back" title="Enviar para trás">⬇ Trás</button>
+      <button class="tb" data-cmd="rot" title="Girar 45° (formas)">↻ Girar</button>
       <button class="tb" data-cmd="dup" title="Duplicar">⧉ Duplicar</button>
       <button class="tb" data-cmd="fill" title="A imagem selecionada ocupa o slide inteiro">⛶ Encher slide</button>
       <button class="tb danger" data-cmd="del" title="Apagar (Delete)">🗑</button>
     </div>
+    <div class="shape-bar" id="shapeBar" hidden></div>
     <div class="s-wrap" id="sWrap"><div class="slide-fit" id="sFit"></div></div>
     <div class="s-bottom">
       <span class="muted small">Fundo:</span>
@@ -1549,6 +1630,11 @@ function renderSlideEditor(el) {
   </div>`;
 
   document.getElementById("presentThis").onclick = () => { stopSlideEditing(); startPresent(selectedQid); };
+  document.getElementById("sSeq").onchange = (e) => {
+    const v = e.target.value || null;
+    if (draft) draft.seq = v;
+    update(r(`rooms/${code}/questions/${sQid}`), { seq: v });
+  };
   const tb = document.getElementById("sToolbar");
   tb.onmousedown = (e) => { if (e.target.closest("button")) e.preventDefault(); }; // mantém a seleção do texto
   tb.onclick = (e) => {
@@ -1556,6 +1642,8 @@ function renderSlideEditor(el) {
     if (!b) return;
     if (b.dataset.color) return applyColor(b.dataset.color);
     if (b.dataset.tok) return insertToken(b.dataset.tok);
+    if (b.dataset.shape) { document.getElementById("shapeMenu").hidden = true; return addShape(b.dataset.shape); }
+    if (b.dataset.cmd === "shapemenu") { const m = document.getElementById("shapeMenu"); m.hidden = !m.hidden; return; }
     if (b.dataset.cmd === "tokmenu") {
       const m = document.getElementById("tokMenu");
       m.hidden = !m.hidden;
@@ -1577,7 +1665,7 @@ function renderSlideEditor(el) {
   document.getElementById("sLogos").onchange = (e) => { sdraft.logos = e.target.checked; saveSlide({ logos: sdraft.logos }); renderCanvas(); };
 
   const wrap = document.getElementById("sWrap");
-  wrap.onpointerdown = onCanvasPointerDown;
+  wrap.onpointerdown = (e) => { document.getElementById("shapeMenu").hidden = true; onCanvasPointerDown(e); };
   wrap.ondblclick = (e) => { const d = e.target.closest(".stext"); if (d) startSlideEditing(d.dataset.el, e); };
   if (sObserver) sObserver.disconnect();
   sObserver = new ResizeObserver(fitSlides);
@@ -1617,6 +1705,7 @@ function markSelection() {
   const size = document.getElementById("sSize");
   if (size && it && it.type === "text") size.value = String(it.size || 40);
   document.getElementById("sToolbar")?.classList.toggle("no-sel", !it);
+  renderShapeBar();
 }
 
 function styleEl(id) {
@@ -1624,6 +1713,7 @@ function styleEl(id) {
   if (!d || !e) return;
   Object.assign(d.style, { left: `${e.x}px`, top: `${e.y}px`, width: `${e.w}px`, height: `${e.h}px`, zIndex: (e.z || 0) + 2 });
   if (e.type === "text") Object.assign(d.style, { fontSize: `${e.size || 40}px`, textAlign: e.align || "left", color: e.color || "" });
+  if (e.type === "shape") { d.style.transform = e.rot ? `rotate(${e.rot}deg)` : ""; d.innerHTML = shapeSvg(e) + (id === sSel ? `<div class="rh" title="Redimensionar"></div>` : ""); }
 }
 
 function onCanvasPointerDown(e) {
@@ -1643,8 +1733,9 @@ function onCanvasPointerDown(e) {
     const dx = (ev.clientX - start.x) / k, dy = (ev.clientY - start.y) / k;
     if (Math.abs(dx) + Math.abs(dy) > 2) moved = true;
     if (handle) {
-      it.w = Math.round(Math.max(60, start.w + dx));
-      it.h = it.type === "image" ? Math.round(it.w * (start.h / start.w)) : Math.round(Math.max(40, start.h + dy));
+      const minW = it.type === "shape" ? 20 : 60;
+      it.w = Math.round(Math.max(minW, start.w + dx));
+      it.h = it.type === "image" || (it.type === "shape" && ev.shiftKey) ? Math.round(it.w * (start.h / start.w)) : Math.round(Math.max(it.type === "shape" ? 16 : 40, start.h + dy));
     } else {
       it.x = Math.round(Math.min(SLIDE_W - 40, Math.max(-it.w + 40, start.ex + dx)));
       it.y = Math.round(Math.min(SLIDE_H - 40, Math.max(-it.h + 40, start.ey + dy)));
@@ -1730,6 +1821,7 @@ function hasTextSelection() {
 
 function applyColor(c) {
   const it = selEl();
+  if (it && it.type === "shape") return setShape(isLineShape(it) ? { stroke: c } : { fill: c });
   if (!it || it.type !== "text") return toast("Selecione uma caixa de texto.");
   if (hasTextSelection()) {
     document.execCommand("styleWithCSS", false, true);
@@ -1767,6 +1859,10 @@ function slideCmd(cmd) {
     return;
   }
   stopSlideEditing();
+  if (cmd === "rot") {
+    if (it.type !== "shape") return toast("Girar vale para formas.");
+    return setShape({ rot: ((it.rot || 0) + 45) % 360 });
+  }
   if (cmd === "front") { it.z = maxZ() + 1; saveSlideEl(sSel, { z: it.z }); renderCanvas(); }
   if (cmd === "back") { it.z = minZ() - 1; saveSlideEl(sSel, { z: it.z }); renderCanvas(); }
   if (cmd === "fill") {
@@ -2463,4 +2559,57 @@ function migrateClassify() {
     n++;
   }
   if (n) update(r(`rooms/${code}`), upd).then(() => toast(`${n} slide(s) de Classificação convertidos em múltipla escolha com gabarito.`));
+}
+
+// ----- formas no slide -----
+const SHAPE_COLORS = ["#fab32a", "#2e9a7e", "#3d7bd9", "#d6303c", "#ffffff", "#2e2a2b", "#231f20", "#9aa0a6"];
+
+function addShape(kind) {
+  stopSlideEditing();
+  const id = newId();
+  const line = kind === "line" || kind === "arrow";
+  const sq = kind === "ellipse" || kind === "check" || kind === "star";
+  const w = line ? 420 : sq ? 260 : 460, h = line ? 60 : sq ? 260 : 260;
+  sdraft.els[id] = line
+    ? { type: "shape", kind, x: Math.round((SLIDE_W - w) / 2), y: Math.round((SLIDE_H - h) / 2), w, h, z: maxZ() + 1, stroke: "#fab32a", sw: 10, op: 1 }
+    : { type: "shape", kind, x: Math.round((SLIDE_W - w) / 2), y: Math.round((SLIDE_H - h) / 2), w, h, z: maxZ() + 1, fill: kind === "check" ? "#2e9a7e" : "#fab32a", stroke: "#ffffff", sw: 0, op: 1 };
+  saveSlideEl(id, sdraft.els[id]);
+  sSel = id;
+  renderCanvas();
+}
+
+function setShape(fields) {
+  const it = selEl();
+  if (!it || it.type !== "shape") return;
+  Object.assign(it, fields);
+  styleEl(sSel);
+  saveSlideEl(sSel, fields);
+  renderShapeBar();
+}
+
+function renderShapeBar() {
+  const bar = document.getElementById("shapeBar");
+  if (!bar) return;
+  const it = selEl();
+  if (!it || it.type !== "shape") { bar.hidden = true; bar.innerHTML = ""; return; }
+  bar.hidden = false;
+  const line = isLineShape(it);
+  const sws = (prop, none) => `${none ? `<button class="sw sw-none ${!it[prop] || it[prop] === "none" ? "on" : ""}" data-sp="${prop}" data-v="none" title="Sem cor">⌀</button>` : ""}${SHAPE_COLORS.map((c) => `<button class="sw ${it[prop] === c ? "on" : ""}" data-sp="${prop}" data-v="${c}" style="background:${c}"></button>`).join("")}<label class="sw sw-custom" title="Outra cor"><input type="color" data-sp="${prop}" value="${/^#/.test(it[prop] || "") ? it[prop] : "#fab32a"}"></label>`;
+  bar.innerHTML = `
+    <span class="muted small">${SHAPES[it.kind]?.icon || ""} ${SHAPES[it.kind]?.label || "Forma"}</span>
+    ${line ? `<span class="sb-grp"><span class="small">Cor</span>${sws("stroke", false)}</span>
+      <span class="sb-grp"><span class="small">Espessura</span><select class="tb-select" data-spsel="sw">${[4, 6, 10, 16, 24, 32].map((n) => `<option ${Number(it.sw) === n ? "selected" : ""}>${n}</option>`).join("")}</select></span>`
+    : `<span class="sb-grp"><span class="small">Preenchimento</span>${sws("fill", true)}</span>
+      <span class="sb-grp"><span class="small">Contorno</span>${sws("stroke", false)}<select class="tb-select" data-spsel="sw">${[0, 4, 8, 12, 20].map((n) => `<option value="${n}" ${Number(it.sw || 0) === n ? "selected" : ""}>${n ? n : "sem"}</option>`).join("")}</select></span>`}
+    <span class="sb-grp"><span class="small">Transparência</span><select class="tb-select" data-spsel="op">${[[1, "0%"], [0.8, "20%"], [0.6, "40%"], [0.4, "60%"], [0.2, "80%"]].map(([v, l]) => `<option value="${v}" ${Number(it.op ?? 1) === v ? "selected" : ""}>${l}</option>`).join("")}</select></span>
+    <span class="muted small">Shift + puxar o canto mantém a proporção</span>`;
+  bar.onmousedown = (e) => { if (e.target.closest("button")) e.preventDefault(); };
+  bar.querySelectorAll("button[data-sp]").forEach((b) => (b.onclick = () => setShape({ [b.dataset.sp]: b.dataset.v === "none" ? "none" : b.dataset.v })));
+  bar.querySelectorAll("input[data-sp]").forEach((inp) => (inp.onchange = () => setShape({ [inp.dataset.sp]: inp.value })));
+  bar.querySelectorAll("[data-spsel]").forEach((sel) => (sel.onchange = () => {
+    const v = Number(sel.value);
+    const f = { [sel.dataset.spsel]: v };
+    if (sel.dataset.spsel === "sw" && v > 0 && (!it.stroke || it.stroke === "none")) f.stroke = "#ffffff";
+    setShape(f);
+  }));
 }
