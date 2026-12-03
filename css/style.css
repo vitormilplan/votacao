@@ -749,3 +749,7 @@ body:has(.stage.slide-mode)::before { display: none; }
   .controls .btn { padding: 8px 11px; font-size: 0.85rem; }
   .controls .pos { font-size: 0.9rem; }
 }
+.q-note { margin: -4px 0 12px; color: var(--accent2, #f6d08a); font-size: 1rem; line-height: 1.4; font-weight: 600; background: rgba(250, 179, 42, 0.1); border-left: 4px solid var(--accent); border-radius: 8px; padding: 8px 12px; }
+.q-note.big { font-size: clamp(1.1rem, 1.7vw, 1.6rem); margin: -6px 0 16px; }
+.mq .q-note { margin: 0; font-size: clamp(0.95rem, 1.2vw, 1.2rem); }
+.rt-input { font-size: 0.9rem; }

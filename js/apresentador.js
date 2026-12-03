@@ -41,7 +41,7 @@ const DEFAULTS = {
   classify:  { title: "Classificação", items: [{ text: "Ação 1" }, { text: "Ação 2" }, { text: "Ação 3" }], live: false },
   result:    { title: "Resultado do bloco", round: 1 },
 };
-const EDITABLE = ["title", "options", "multi", "time", "maxWords", "max", "minLabel", "maxLabel", "extra", "items", "live", "seq", "abstain", "confront"];
+const EDITABLE = ["title", "options", "multi", "time", "maxWords", "max", "minLabel", "maxLabel", "extra", "items", "live", "seq", "abstain", "confront", "note", "rtext"];
 
 init();
 
@@ -308,7 +308,7 @@ function selectQ(id, data) {
   draft = q ? JSON.parse(JSON.stringify(q)) : null;
   if (draft && (draft.type === "choice" || draft.type === "quiz")) draft.options = toArray(draft.options);
   if (draft && draft.type === "classify") draft.items = toArray(draft.items).map((it) => ({ text: it.text || "" }));
-  if (draft && draft.type === "choice") draft.extra = toArray(draft.extra).map((x) => ({ title: x.title || "", options: toArray(x.options), multi: !!x.multi, confront: !!x.confront }));
+  if (draft && draft.type === "choice") draft.extra = toArray(draft.extra).map((x) => ({ title: x.title || "", options: toArray(x.options), multi: !!x.multi, confront: !!x.confront, ...(x.note ? { note: x.note } : {}), ...(x.rtext ? { rtext: x.rtext } : {}) }));
   renderForm();
   renderList();
 }
@@ -534,7 +534,9 @@ function renderChoiceForm(el) {
             ${sq.multi ? `<span class="muted small">(só em perguntas de resposta única)</span>` : isConf(sq) && !inBlock ? `<span class="muted small">(coloque o slide num bloco para ver o resultado)</span>` : ""}</label>
           ${isConf(sq) ? `<div class="lbl small-lbl">Resposta oficial <span class="muted small">(escondida da plateia até o resultado do bloco)</span></div>
           <div class="off-row">${sq.options.map((o, i) => `<label class="off-opt ${off[k] === i ? "on" : ""}" style="--c:${col(i)}">
-            <input type="radio" name="off${k}" value="${i}" ${off[k] === i ? "checked" : ""}> ${esc(o)}</label>`).join("")}</div>` : ""}
+            <input type="radio" name="off${k}" value="${i}" ${off[k] === i ? "checked" : ""}> ${esc(o)}</label>`).join("")}</div>
+          <div class="lbl small-lbl">📝 ${draft.round === 2 ? "Texto exibido nesta revotação" : "Texto para a revotação"} <span class="muted small">(opcional · aparece no telão e no celular ${draft.round === 2 ? "abaixo da pergunta" : "só se esta pergunta for revotada"})</span></div>
+          <textarea class="input rt-input" data-sub-rt="${k}" rows="2" maxlength="200" placeholder="Ex.: Hoje esta ação é definida como Mensal. Vocês querem que continue Mensal ou mude?">${esc((draft.round === 2 ? sq.note : sq.rtext) || "")}</textarea>` : ""}
         </div>
       </div>`).join("")}
     ${subs.length < 3 ? `<button class="btn ghost add-sub" id="addSub">+ Adicionar pergunta neste slide (${subs.length}/3)</button>` : ""}
@@ -560,6 +562,7 @@ function renderChoiceForm(el) {
     save(true); renderForm();
   };
   el.querySelectorAll("[data-sub-title]").forEach((t) => (t.oninput = () => { sub(Number(t.dataset.subTitle)).title = t.value; save(); }));
+  el.querySelectorAll("[data-sub-rt]").forEach((t) => (t.oninput = () => { sub(Number(t.dataset.subRt))[draft.round === 2 ? "note" : "rtext"] = t.value.trim() ? t.value : null; save(); }));
   el.querySelectorAll("input[data-opt]").forEach((inp) => (inp.oninput = () => { sub(Number(inp.dataset.sub)).options[Number(inp.dataset.opt)] = inp.value; save(); }));
   el.querySelectorAll("[data-delopt]").forEach((b) => (b.onclick = () => {
     const k = Number(b.dataset.sub), i = Number(b.dataset.delopt);
@@ -1001,7 +1004,7 @@ function choiceSkeleton(q, st) {
   if (subs.length === 1 && !cls) {
     body = hidden ? `<div class="hidden-res">🙈<br>Resultados ocultos<small>As respostas continuam chegando</small></div>`
       : showRes ? colsSkeleton(subs[0].options, offOf(subs[0], 0), palette) : optionsPreview(subs[0].options, catC);
-    return `<div class="qview type-choice">${seqTag}<h1 class="qtitle">${esc(subs[0].title)}</h1>${timer}
+    return `<div class="qview type-choice">${seqTag}<h1 class="qtitle">${esc(subs[0].title)}</h1>${subs[0].note ? `<p class="q-note big">${esc(subs[0].note)}</p>` : ""}${timer}
       <div class="viz">${body}</div><div class="qfoot"><span id="respCount"></span></div></div>`;
   }
   body = hidden ? `<div class="hidden-res">🙈<br>Resultados ocultos<small>As respostas continuam chegando</small></div>`
@@ -1009,6 +1012,7 @@ function choiceSkeleton(q, st) {
       <div class="mq">
         <div class="mq-num">${k + 1}</div>
         <h2 class="mq-title">${esc(sq.title)}</h2>
+        ${sq.note ? `<p class="q-note">${esc(sq.note)}</p>` : ""}
         ${showRes ? `<div class="hbars big">${sq.options.map((o, i) => `
           <div class="hbar ${offOf(sq, k) === i ? "official" : ""}">
             <div class="hbar-top"><span>${offOf(sq, k) === i ? "✓ " : ""}${esc(o)}</span><b data-spct="${k}-${i}">0%</b></div>
@@ -2272,12 +2276,12 @@ function renderResultForm(el) {
     ${st ? `<div class="res-preview">
       <span><b>${st.rows.length}</b> perguntas com gabarito</span><span><b>${st.voters}</b> votantes</span>
       <span><b>${st.div1.length}</b> com divergência até agora</span>
-      ${round === 2 ? `<span><b>${st.semConsenso.length}</b> sem consenso</span>` : ""}
+      ${round === 2 ? `<span><b>${st.semConsenso.length}</b> mantêm o definido</span>` : ""}
     </div>` : ""}
     ${st && !st.rows.length ? `<p class="warn-box">⚠️ Nenhuma pergunta deste bloco está marcada "✅ Confrontar com o gabarito".</p>` : ""}
     ${notesField()}
     <p class="hint">💡 ${round === 2
-      ? "Mostra as perguntas revotadas com a divergência da 1ª e da 2ª rodada. As que continuarem com 50% ou mais ficam como <b>sem consenso</b>."
+      ? "Mostra as perguntas revotadas com a divergência da 1ª e da 2ª rodada. As que continuarem com 50% ou mais de divergência ficam em vermelho como <b>mantém como definido</b>."
       : "Entram só as perguntas do bloco marcadas <b>✅ Confrontar com o gabarito</b>. No telão: a resposta oficial e a % de votos; as que tiverem <b>50% ou mais</b> de votos diferentes da oficial ficam em vermelho (10 por página, passe com as setas). O botão <b>↻ Revotar divergentes</b> cria a 2ª rodada logo depois deste item."}</p>
     <div class="form-foot"><button class="btn primary" id="presentThis">▶ Apresentar a partir deste</button></div>
   </div>`;
@@ -2312,7 +2316,7 @@ function seqStats(sid, opts = {}) {
       const o = Number(off[k]);
       const valid = o >= 0 && o < options.length;
       const div = voters && valid ? (voters - counts[o]) / voters : 0;
-      const row = { qid: q.id, k, text: sq.title || "", options, official: valid ? o : -1, counts, voters, abst, div, divergent: voters > 0 && valid && div >= DIV_LIMIT };
+      const row = { qid: q.id, k, text: sq.title || "", rtext: sq.rtext || "", options, official: valid ? o : -1, counts, voters, abst, div, divergent: voters > 0 && valid && div >= DIV_LIMIT };
       if (q.round === 2) { const ref = toArray(q.refs)[k]; if (ref) r2map[ref] = row; }
       else r1.push({ ...row, ref: `${q.id}:${k}` });
     });
@@ -2389,12 +2393,12 @@ function fillResult(q, st) {
       <div class="kpis">
         <div class="kpi"><b>${S.div1.length}</b><span>revotadas</span></div>
         <div class="kpi ok"><b>${S.resolved.length}</b><span>chegaram a consenso</span></div>
-        <div class="kpi bad"><b>${S.semConsenso.length}</b><span>sem consenso</span></div>
+        <div class="kpi bad"><b>${S.semConsenso.length}</b><span>mantêm o definido</span></div>
       </div>`;
     thead = `<thead><tr><th></th><th class="l">Pergunta</th><th>Gabarito oficial</th><th>1ª rodada</th><th class="l">Votos na 2ª rodada</th><th>2ª rodada</th><th>Situação</th></tr></thead>`;
     const row = (x) => {
       const r2 = x.r2;
-      const sit = !r2 || !r2.voters ? `<span class="muted">aguardando</span>` : r2.divergent ? `<span class="sit bad">⚠ Sem consenso</span>` : `<span class="sit ok">✅ Consenso</span>`;
+      const sit = !r2 || !r2.voters ? `<span class="muted">aguardando</span>` : r2.divergent ? `<span class="sit bad">⚠ Mantém como definido</span>` : `<span class="sit ok">✅ Consenso</span>`;
       return `<tr class="${r2 && r2.voters && r2.divergent ? "div" : ""}">
         <td class="n">${rowNum(x)}</td><td class="a">${esc(x.text)}</td>
         <td class="c">${offChip(x.official, x.options)}</td><td class="d">${pct(x.div)}</td>
@@ -2403,7 +2407,7 @@ function fillResult(q, st) {
     };
     const voted = (x) => x.r2 && x.r2.voters > 0;
     const g = [
-      ["bad", "⚠ Sem consenso", S.div1.filter((x) => voted(x) && x.r2.divergent)],
+      ["bad", "⚠ Mantém como definido", S.div1.filter((x) => voted(x) && x.r2.divergent)],
       ["ok", "✓ Chegaram a consenso", S.div1.filter((x) => voted(x) && !x.r2.divergent)],
       ["wait", "Aguardando votos", S.div1.filter((x) => !voted(x))],
     ];
@@ -2479,7 +2483,8 @@ async function createRevote() {
     const data = {
       type: "choice", seq: res.seq, round: 2, auto: st.qid, live: false, multi: false, confront: true,
       title: first.text, options: [...first.options],
-      extra: rest.map((x) => ({ title: x.text, options: [...x.options], multi: false, confront: true })),
+      ...(first.rtext ? { note: first.rtext } : {}),
+      extra: rest.map((x) => ({ title: x.text, options: [...x.options], multi: false, confront: true, ...(x.rtext ? { note: x.rtext } : {}) })),
       refs: chunk.map((x) => x.ref),
     };
     if (chunk.some((x) => room.questions?.[x.qid]?.abstain)) data.abstain = true;
@@ -2516,9 +2521,9 @@ function seqSummaryCards() {
         <div><b>${S.rows.length}</b><span>perguntas com gabarito</span></div>
         <div class="bad"><b>${S.div1.length}</b><span>divergentes na 1ª rodada</span></div>
         <div class="ok"><b>${S.resolved.length}</b><span>resolvidas na 2ª rodada</span></div>
-        <div class="bad"><b>${S.semConsenso.length}</b><span>sem consenso</span></div>
+        <div class="bad"><b>${S.semConsenso.length}</b><span>mantêm o definido</span></div>
       </div>
-      ${list.length ? `<div class="seq-list"><h4>${S.revoted.length ? "Sem consenso" : "Com divergência"}</h4><ul>${list.map((x) => `<li>${rowNum(x) ? `<b>${rowNum(x)}</b> ` : ""}${esc(x.text)} <span class="muted">· oficial: ${esc(x.options[x.official] || "–")}</span></li>`).join("")}</ul></div>` : `<p class="muted">Nenhuma divergência. 🎉</p>`}
+      ${list.length ? `<div class="seq-list"><h4>${S.revoted.length ? "Mantêm como definido (divergência na revotação)" : "Com divergência"}</h4><ul>${list.map((x) => `<li>${rowNum(x) ? `<b>${rowNum(x)}</b> ` : ""}${esc(x.text)} <span class="muted">· oficial: ${esc(x.options[x.official] || "–")}</span></li>`).join("")}</ul></div>` : `<p class="muted">Nenhuma divergência. 🎉</p>`}
       ${byLocal.length ? `<div class="seq-list"><h4>Divergência por obra (1ª rodada)</h4><div class="hbars">${byLocal.map((x, i) => `<div class="hbar"><div class="hbar-top"><span>${esc(x.name)}</span><b>${x.div} de ${x.base} perguntas (${pct(x.div / x.base)})</b></div><div class="hbar-track"><div class="hbar-fill" style="width:${(x.div / x.base) * 100}%;background:${COLORS[i % COLORS.length]}"></div></div></div>`).join("")}</div></div>` : ""}
     </div>`;
   }).join("");
@@ -2540,7 +2545,7 @@ function exportSeqCsv() {
     for (const x of S.div1) {
       const r2 = x.r2;
       if (!r2) continue;
-      rows.push([s.name, "2ª", x.n, x.text, x.options[x.official] || "", r2.voters, r2.abst, votes(r2), r2.voters ? pct(r2.div) : "", r2.voters ? (r2.divergent ? "Sem consenso" : "Consenso") : "",
+      rows.push([s.name, "2ª", x.n, x.text, x.options[x.official] || "", r2.voters, r2.abst, votes(r2), r2.voters ? pct(r2.div) : "", r2.voters ? (r2.divergent ? "Mantém como definido" : "Consenso") : "",
         ...locs.map((l) => { const y = L[l.id].rows.find((z) => z.ref === x.ref)?.r2; return y && y.voters ? pct(y.div) : ""; })]);
     }
   }
@@ -2561,9 +2566,9 @@ const TOKENS = [
   ["div1", "Divergências na 1ª rodada"],
   ["consenso1", "% de consenso na 1ª rodada"],
   ["resolvidas", "Resolvidas na 2ª rodada"],
-  ["semconsenso", "Sem consenso (após a 2ª rodada)"],
+  ["semconsenso", "Mantêm como definido (após a revotação)"],
   ["lista_div1", "Lista com divergência (1ª rodada)"],
-  ["lista_sem", "Lista sem consenso"],
+  ["lista_sem", "Lista que mantém como definido"],
   ["obra_mais", "Obra com mais divergência"],
 ];
 function tokLabel(tok) {

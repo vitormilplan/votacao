@@ -53,13 +53,13 @@ export const isChoiceLike = (q) => !!q && (q.type === "choice" || q.type === "cl
 
 /** Sub-perguntas de um slide de múltipla escolha (1 a 3). A 1ª usa os campos do próprio slide. */
 export function subsOf(q) {
-  const first = { title: q.title || "", options: toArray(q.options), multi: !!q.multi, confront: !!q.confront };
+  const first = { title: q.title || "", options: toArray(q.options), multi: !!q.multi, confront: !!q.confront, note: q.note || "", rtext: q.rtext || "" };
   if (q.type === "classify") {
     const opts = toArray(q._opts).length ? toArray(q._opts) : DEFAULT_CATEGORIES;
     return toArray(q.items).slice(0, 3).map((it) => ({ title: it.text || "", options: opts, multi: false }));
   }
   if (q.type !== "choice") return [first];
-  return [first, ...toArray(q.extra).map((x) => ({ title: x.title || "", options: toArray(x.options), multi: !!x.multi, confront: !!x.confront }))].slice(0, 3);
+  return [first, ...toArray(q.extra).map((x) => ({ title: x.title || "", options: toArray(x.options), multi: !!x.multi, confront: !!x.confront, note: x.note || "", rtext: x.rtext || "" }))].slice(0, 3);
 }
 /** Resposta da sub-pergunta k (v, v1, v2). */
 export const subAnswer = (resp, k) => (resp ? resp[k === 0 ? "v" : "v" + k] : undefined);

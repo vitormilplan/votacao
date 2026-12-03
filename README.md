@@ -76,7 +76,7 @@ Um bloco é um grupo de perguntas com resultado próprio, como "Ações menos ad
    - a resposta oficial e a % de votos de cada pergunta confrontada;
    - em vermelho, as perguntas com **50% ou mais de votos diferentes da oficial**;
    - primeiro as **com divergência**, depois as **com consenso**; as páginas se ajustam ao tamanho da tela e o telão mostra "Página X de Y". O botão de revotar funciona em qualquer página.
-6. **↻ Revotar divergentes** cria a 2ª rodada logo depois do resultado, só com as divergentes, e um **Resultado da revotação**. O que continuar com 50% ou mais fica como **sem consenso**.
+6. **↻ Revotar divergentes** cria a 2ª rodada logo depois do resultado, só com as divergentes, e um **Resultado da revotação**. O que continuar com 50% ou mais fica em vermelho como **mantém como definido**.
 
 Slides do tipo antigo "Classificação" são convertidos sozinhos em múltipla escolha com gabarito ao abrir a sala, mantendo o texto, as opções e as respostas oficiais.
 
@@ -86,7 +86,7 @@ Slides do tipo antigo "Classificação" são convertidos sozinhos em múltipla e
 
 **Duplicar:** o botão **⧉** em cada item da lista copia o slide ou a pergunta inteira (opções, gabarito, notas, layout) para logo abaixo, sem os votos.
 
-**Valores automáticos nos slides de texto:** clique numa caixa de texto e use **🔢 Valor automático**. Dá para inserir, por exemplo, "Divergências na 1ª rodada", "% de consenso", "Lista sem consenso" ou "Obra com mais divergência". Os números se atualizam sozinhos.
+**Valores automáticos nos slides de texto:** clique numa caixa de texto e use **🔢 Valor automático**. Dá para inserir, por exemplo, "Divergências na 1ª rodada", "% de consenso", "Lista que mantém como definido" ou "Obra com mais divergência". Os números se atualizam sozinhos.
 
 **Relatórios:**
 - O resumo final tem um cartão por bloco, com a divergência por obra.
