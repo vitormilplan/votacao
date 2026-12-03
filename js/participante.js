@@ -1,5 +1,5 @@
 // Tela do participante (celular da plateia)
-import {
+import { optAllowed,
   configOk, signIn, r, get, set, update, push, onValue, onDisconnect, serverTimestamp,
   startClock, serverNow, esc, toArray, quizPoints, describeAnswer, toast, COLORS, CONFIG_MSG, subsOf, subAnswer, isTimed, REACTIONS, isChoiceLike, CAT_COLORS, ABSTAIN_LABEL,
 } from "./common.js";
@@ -256,7 +256,7 @@ function formScreen(q) {
         <h2 class="q-title">${esc(sq.title)}</h2>
         ${sq.note ? `<p class="q-note">${esc(sq.note)}</p>` : ""}
         ${sq.multi ? `<p class="muted small">Pode escolher mais de uma</p>` : ""}
-        <div class="options" data-k="${k}">${sq.options.map((o, i) => `
+        <div class="options" data-k="${k}">${sq.options.map((o, i) => !optAllowed(sq, i) ? "" : `
           <button class="option" data-i="${i}" style="--c:${(q.type === "classify" || q.seq ? CAT_COLORS : COLORS)[i % COLORS.length]}"><span class="dot"></span><span>${esc(o)}</span></button>`).join("")}
           ${q.abstain ? `<button class="option abst" data-i="-1" style="--c:#8a8284"><span class="dot"></span><span>${ABSTAIN_LABEL}</span></button>` : ""}
         </div>

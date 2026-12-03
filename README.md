@@ -78,6 +78,11 @@ Um bloco é um grupo de perguntas com resultado próprio, como "Ações menos ad
    - primeiro as **com divergência**, depois as **com consenso**; as páginas se ajustam ao tamanho da tela e o telão mostra "Página X de Y". O botão de revotar funciona em qualquer página.
 6. **↻ Revotar divergentes** cria a 2ª rodada logo depois do resultado, só com as divergentes, e um **Resultado da revotação**. O que continuar com 50% ou mais fica em vermelho como **mantém como definido**.
 
+**Regras da revotação:**
+- Na revotação aparecem só as opções **mais votadas** na 1ª rodada, no mínimo 2. Se houver empate na disputa por uma vaga, as empatadas entram juntas. Você pode ajustar no slide da 2ª rodada, marcando ou desmarcando "na revotação" em cada opção.
+- No bloco, **🚫 Não revota** marca as respostas oficiais que não vão para revotação. A opção com "Anual" vem marcada. Uma pergunta divergente com esse gabarito aparece em vermelho com "não revota" e fica fora do botão ↻ Revotar divergentes.
+- No resultado, as divergentes e as com consenso ficam em **páginas separadas**.
+
 Slides do tipo antigo "Classificação" são convertidos sozinhos em múltipla escolha com gabarito ao abrir a sala, mantendo o texto, as opções e as respostas oficiais.
 
 **Slide de texto no bloco:** no topo do editor do slide há o campo **Bloco**, para deixar o slide junto com as perguntas daquele bloco na lista.

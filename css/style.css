@@ -753,3 +753,7 @@ body:has(.stage.slide-mode)::before { display: none; }
 .q-note.big { font-size: clamp(1.1rem, 1.7vw, 1.6rem); margin: -6px 0 16px; }
 .mq .q-note { margin: 0; font-size: clamp(0.95rem, 1.2vw, 1.2rem); }
 .rt-input { font-size: 0.9rem; }
+.norev-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
+.norev-chip { border: 1px solid var(--border); background: transparent; color: var(--muted); border-radius: 999px; padding: 2px 9px; font: inherit; font-size: 0.75rem; cursor: pointer; }
+.norev-chip.on { background: rgba(224, 67, 79, 0.18); border-color: var(--danger); color: #ff9aa2; }
+.allow-chk { white-space: nowrap; font-size: 0.78rem; margin: 0; }
